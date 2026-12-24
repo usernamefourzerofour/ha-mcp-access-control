@@ -3,7 +3,7 @@ pytest-homeassistant[bluetooth]==2026.12.3
 ruff==0.17.5
 # Requirements of the integrations the tests load, from the manifest.json files of
 # Home Assistant 2026.12.3: mcp_server, conversation, recorder, frontend, hassio,
-# local_calendar, tts and ffmpeg.
+# local_calendar, tts, ffmpeg, assist_pipeline, camera and stream.
 mcp==2.3.0
 aiohttp_sse==2.2.0
 anyio==4.16.0
@@ -17,3 +17,8 @@ aiohasupervisor==0.11.0
 ical==14.3.1
 mutagen==1.48.1
 ha-ffmpeg==3.2.2
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2
+numpy==2.3.2
+PyTurboJPEG==1.8.3
+av==19.0.2
