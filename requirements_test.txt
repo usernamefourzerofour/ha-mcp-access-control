@@ -1,0 +1,16 @@
+# Same release as the Home Assistant version we target; bump them together.
+pytest-homeassistant[bluetooth]==2026.12.3
+ruff==0.17.5
+# Requirements of the integrations the tests load, from the manifest.json files of
+# Home Assistant 2026.12.3: mcp_server, conversation, recorder, frontend, hassio and local_calendar.
+mcp==2.3.0
+aiohttp_sse==2.2.0
+anyio==4.16.0
+gazetteer-matcher==1.1.0
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+fnv-hash-fast==2.0.3
+psutil-home-assistant==0.0.1
+home-assistant-frontend==20261125.7
+aiohasupervisor==0.11.0
+ical==14.3.1

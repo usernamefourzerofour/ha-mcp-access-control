@@ -1,0 +1,14 @@
+{
+  "domain": "mcp_access_control",
+  "name": "ha-mcp-access-control",
+  "codeowners": ["@usernamefourzerofour"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "llm", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/usernamefourzerofour/ha-mcp-access-control",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/usernamefourzerofour/ha-mcp-access-control/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ha-mcp-access-control",
+        "description": "Adds a page to the sidebar where you choose what an AI may see and do in Home Assistant, for each user. Everything is hidden until you change it there."
+      }
+    }
+  }
+}

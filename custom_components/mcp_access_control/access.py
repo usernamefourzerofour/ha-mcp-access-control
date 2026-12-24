@@ -1,0 +1,61 @@
+"""Who may do what. Every tool asks here, when it is listed and when it is called."""
+
+from dataclasses import dataclass, field
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import llm
+
+from .areas import AREAS, READ_ONLY_AREAS, area_of
+from .const import CONF_ACCESS, HIDDEN, LEVELS, READ, WRITE
+
+
+@dataclass(frozen=True)
+class Access:
+    """What one user may do."""
+
+    levels: dict[str, str] = field(default_factory=dict)
+
+    def can_read(self, area: str) -> bool:
+        """Return True if the user may read the area."""
+        return self.levels.get(area, HIDDEN) in (READ, WRITE)
+
+    def can_write(self, area: str) -> bool:
+        """Return True if the user may change things in the area."""
+        return area not in READ_ONLY_AREAS and self.levels.get(area, HIDDEN) == WRITE
+
+    @property
+    def any(self) -> bool:
+        """Return True if the user may read at least one area."""
+        return any(self.can_read(area) for area in AREAS)
+
+    @property
+    def everything(self) -> bool:
+        """Return True if the user may read every area."""
+        return all(self.can_read(area) for area in AREAS)
+
+    def can_read_entity(self, hass: HomeAssistant, entity_id: str) -> bool:
+        """Return True if the user may read the entity."""
+        return self.can_read(area_of(hass, entity_id))
+
+
+def levels_of(entry: ConfigEntry, user_id: str) -> dict[str, str]:
+    """Return the level of every area for a user. Unknown or new ones are hidden."""
+    stored = entry.options.get(CONF_ACCESS, {}).get(user_id, {})
+    return {area: level if (level := stored.get(area)) in LEVELS else HIDDEN for area in AREAS}
+
+
+async def async_get_access(
+    hass: HomeAssistant, entry: ConfigEntry, llm_context: llm.LLMContext
+) -> Access:
+    """Return the access of the user behind a request.
+
+    Administrators have no more access than others: an AI often signs in as one. A
+    request without a user, such as one from a voice assistant, has none.
+    """
+    context = llm_context.context
+    user_id = context.user_id if context else None
+    user = await hass.auth.async_get_user(user_id) if user_id else None
+    if user is None or not user.is_active:
+        return Access()
+    return Access(levels_of(entry, user.id))

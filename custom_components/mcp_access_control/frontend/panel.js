@@ -1,0 +1,327 @@
+/*
+ * The page in the sidebar: what an AI may see and do, for each user it can sign in as.
+ * All data goes through the admin-only websocket commands of the integration.
+ */
+
+const LEVELS = {
+  none: ["Hidden", "mdi:eye-off-outline"],
+  read: ["Read only", "mdi:eye-outline"],
+  write: ["Read and write", "mdi:pencil-outline"],
+};
+
+// Name, icon, what it contains, and what each level lets an AI do.
+const AREAS = {
+  lists: ["Lists", "mdi:format-list-checks", "To-do and shopping lists", "See the items", "See, add, complete, change and remove items"],
+  calendars: ["Calendars", "mdi:calendar", "All calendars", "See events", "See and create events"],
+  devices: ["Lights, plugs and climate", "mdi:lightbulb-outline", "Also fans, blinds, vacuum cleaners and mowers", "See their state", "See, turn on and off, and adjust them"],
+  media: ["Media players", "mdi:speaker", "Speakers and TVs", "See what is playing", "See, play, pause and change the volume"],
+  security: ["Locks, alarm and gates", "mdi:lock-outline", "Also valves, sirens, and doors or covers of an unknown type", "See their state", "Can unlock doors, open gates and turn off the alarm"],
+  automations: ["Automations, scripts and scenes", "mdi:robot-outline", "What they contain and when they ran", "See them, but not run them", "See and run them, but not edit them"],
+  other: ["Sensors and everything else", "mdi:gauge", "Also where people are, cameras, helpers and settings of devices", "See their state"],
+  system: ["Logs, problems and history", "mdi:text-box-search-outline", "Also integrations, devices and energy. Logs can mention things that are hidden", "See them"],
+};
+
+const WARNINGS = {
+  security: ["Let the AI open your home?", "An AI signed in as this user can unlock doors, open gates and turn off the alarm. It can misunderstand you, or be tricked by text that it reads, such as an email."],
+  automations: ["Let the AI run automations?", "An automation or script can do anything you built it to do, also with things that are hidden here, such as unlocking a door."],
+};
+
+const STYLE = `
+  :host {
+    --top: var(--safe-area-inset-top, 0px); --right: var(--safe-area-inset-right, 0px); --bottom: var(--safe-area-inset-bottom, 0px);
+    display: block; height: 100vh; height: 100dvh;
+    background: var(--primary-background-color, #fafafa); color: var(--primary-text-color, #212121);
+    font-family: var(--ha-font-family-body, Roboto, sans-serif); font-size: 15px; line-height: 1.45;
+    --line: var(--divider-color, #e0e0e0); --soft: var(--secondary-background-color, #f0f0f0); --muted: var(--secondary-text-color, #727272);
+    --accent: var(--primary-color, #03a9f4); --card: var(--card-background-color, #fff);
+    --tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  * { box-sizing: border-box; }
+  h2, p { margin: 0; }
+  h2 { font-size: 18px; font-weight: 500; }
+  .app { display: flex; flex-direction: column; height: 100%; }
+  .toolbar {
+    display: flex; align-items: center; gap: 4px; flex: none;
+    height: calc(var(--header-height, 56px) + var(--top)); padding: var(--top) calc(8px + var(--right)) 0 8px;
+    background: var(--app-header-background-color, var(--accent)); color: var(--app-header-text-color, #fff); border-bottom: var(--app-header-border-bottom, none);
+  }
+  .toolbar .title { font-size: 20px; padding: 0 8px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  main { flex: 1; min-height: 0; overflow-y: auto; padding-right: var(--right); }
+  .narrow main { padding-left: var(--safe-area-inset-left, 0px); }
+  .page { max-width: 1080px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .narrow .page { padding: 16px 12px calc(24px + var(--bottom)); gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .side { display: grid; gap: inherit; }
+  .notices { grid-column: 1 / -1; display: grid; gap: 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--ha-card-border-radius, 12px); overflow: hidden; min-width: 0; }
+  .card > header { padding: 14px 18px; }
+  .card .body { padding: 0 18px 18px; display: grid; gap: 12px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  button {
+    font: inherit; color: var(--primary-text-color); cursor: pointer; border: 1px solid var(--line); border-radius: 20px; background: transparent;
+    min-height: 40px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; --mdc-icon-size: 20px;
+  }
+  button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--text-primary-color, #fff); }
+  button.danger { background: var(--error-color, #db4437); border-color: var(--error-color, #db4437); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 18px; border-top: 1px solid var(--line); --mdc-icon-size: 22px; }
+  .row > .text { flex: 1; min-width: 0; }
+  .row > ha-icon { color: var(--muted); flex: none; }
+  .narrow .row { flex-wrap: wrap; }
+  .narrow .row > .text { flex: 1 1 60%; }
+  .narrow .row > .segments { margin-left: 36px; }
+  .segments { display: inline-flex; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; flex: none; }
+  .segments button { border: 0; border-radius: 0; min-width: 44px; min-height: 40px; padding: 0; color: var(--muted); }
+  .segments button + button { border-left: 1px solid var(--line); }
+  .segments button:disabled { opacity: .3; }
+  .segments button[aria-pressed="true"] { background: var(--tint); color: var(--primary-text-color); }
+  .segments.risky button[aria-pressed="true"] { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); color: var(--error-color, #db4437); }
+  .risk { color: var(--error-color, #db4437); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; --mdc-icon-size: 18px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .notice { padding: 10px 16px; border-radius: 12px; background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent); }
+  select, textarea { width: 100%; font: inherit; font-size: 16px; color: var(--primary-text-color); min-height: 44px; padding: 8px 12px; background: var(--input-fill-color, var(--soft)); border: 1px solid var(--line); border-radius: 8px; }
+  textarea { resize: vertical; min-height: 140px; }
+  .code { font-family: var(--code-font-family, monospace); font-size: 13px; overflow-wrap: anywhere; }
+  .end { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .empty { padding: 48px 18px; text-align: center; color: var(--muted); display: grid; gap: 12px; justify-items: center; }
+  dialog { width: min(480px, calc(100vw - 24px)); padding: 22px; border: 0; border-radius: 20px; color: inherit; background: var(--card); }
+  dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog[open] { display: grid; gap: 16px; }
+  .toast { position: fixed; pointer-events: none; left: 50%; bottom: calc(24px + var(--bottom)); transform: translateX(-50%); padding: 12px 20px; border-radius: 10px; background: var(--primary-text-color); color: var(--card); }
+`;
+
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (key === "className") el.className = value;
+    else if (key === "value" || key === "disabled") el[key] = value;
+    else el.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat(3)) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+const icon = (name) => h("ha-icon", { icon: name, "aria-hidden": "true" });
+
+function card(title, sub, ...children) {
+  return h("section", { className: "card" }, h("header", {}, h("h2", {}, title), h("p", { className: "muted small" }, sub)), ...children);
+}
+
+class McpAccessControlPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._data = null;
+    this._user = null;
+    this._draft = null; // instructions that are not saved yet
+    this._error = "";
+    this._refresh = () => { if (!document.hidden) this._load(); };
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._app) {
+      this._build();
+      this._load();
+    }
+    this._menu.hass = hass;
+  }
+
+  set narrow(narrow) {
+    this._narrow = Boolean(narrow);
+    if (!this._app) return;
+    this._menu.narrow = this._narrow;
+    this._app.classList.toggle("narrow", this._narrow);
+  }
+
+  // The settings of the MCP server are changed on another page.
+  connectedCallback() {
+    document.addEventListener("visibilitychange", this._refresh);
+    if (this._app) this._load();
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this._refresh);
+  }
+
+  _ws(type, data = {}) {
+    return this._hass.callWS({ type: `mcp_access_control/${type}`, ...data });
+  }
+
+  _build() {
+    this._menu = h("ha-menu-button");
+    this._menu.narrow = this._narrow;
+    this._main = h("main");
+    this._app = h("div", { className: this._narrow ? "app narrow" : "app" }, h("div", { className: "toolbar" }, this._menu, h("div", { className: "title" }, "MCP access control")), this._main);
+    this.shadowRoot.append(h("style", {}, STYLE), this._app);
+    this._render();
+  }
+
+  async _load() {
+    try {
+      this._data = await this._ws("get");
+      this._error = "";
+    } catch (err) {
+      this._error = err.message || "Could not load the page.";
+    }
+    // Do not take the text field away from someone who is writing in it.
+    if (this.shadowRoot.activeElement?.tagName !== "TEXTAREA") this._render();
+  }
+
+  _toast(text) {
+    this.shadowRoot.querySelector(".toast")?.remove();
+    const toast = h("div", { className: "toast", role: "status" }, text);
+    this.shadowRoot.append(toast);
+    setTimeout(() => toast.remove(), 4000);
+  }
+
+  _confirm([title, text]) {
+    return new Promise((resolve) => {
+      const dialog = h(
+        "dialog",
+        { "aria-label": title, onClose: () => { dialog.remove(); resolve(dialog.returnValue === "yes"); } },
+        h("h2", {}, title),
+        h("p", {}, text),
+        h("div", { className: "end" }, h("button", { type: "button", onClick: () => dialog.close("no") }, "Cancel"), h("button", { type: "button", className: "danger", onClick: () => dialog.close("yes") }, "Allow it")),
+      );
+      this.shadowRoot.append(dialog);
+      dialog.showModal();
+    });
+  }
+
+  async _setLevel(user, area, level) {
+    const levels = this._data.access[user];
+    if (levels[area] === level) return;
+    if (level === "write" && WARNINGS[area] && !(await this._confirm(WARNINGS[area]))) return;
+    try {
+      await this._ws("set_access", { user, area, level });
+    } catch (err) {
+      this._toast(`Not saved: ${err.message}`);
+    }
+    await this._load();
+    this.shadowRoot.querySelector(`[data-area="${area}"] [data-level="${level}"]`)?.focus();
+  }
+
+  async _saveInstructions() {
+    const text = this._draft;
+    try {
+      await this._ws("set_instructions", { instructions: text });
+      if (this._draft === text) this._draft = null;
+      this._toast("Saved");
+    } catch (err) {
+      this._toast(`Not saved: ${err.message}`);
+    }
+    await this._load();
+  }
+
+  _render() {
+    if (!this._data || this._error) {
+      this._main.replaceChildren(h("div", { className: "empty" }, this._error || "Loading…", this._error ? h("button", { onClick: () => this._load() }, "Try again") : null));
+      return;
+    }
+    const top = this._main.scrollTop;
+    this._main.replaceChildren(h("div", { className: "page" }, this._notices(), this._accessCard(), h("div", { className: "side" }, this._addressCard(), this._instructionsCard())));
+    this._main.scrollTop = top;
+  }
+
+  _notices() {
+    const s = this._data.server;
+    const place = "Settings → Devices & services → Model Context Protocol → ⚙️";
+    const texts = [];
+    if (!s.installed) texts.push("Add the integration Model Context Protocol Server first. Without it, no AI can connect.");
+    else {
+      if (!s.selected) texts.push(`The AI does not get these tools yet. Select ha-mcp-access-control under ${place}.`);
+      if (s.everything) texts.push(`“Expose all AI tools” is on, so an AI can do more than you choose here. Turn it off under ${place} and select the tools one by one.`);
+      if (s.bypasses.length) texts.push(`${s.bypasses.join(", ")} ${s.bypasses.length > 1 ? "are" : "is"} also selected and can give an AI more than you choose here. Remove ${s.bypasses.length > 1 ? "them" : "it"} under ${place}.`);
+      if (s.require_admin) texts.push(`Only administrators can connect. Turn off “Require an administrator account” under ${place} to let the other users in.`);
+      if (s.read_only) texts.push(`“Read-only” is on, so “Read and write” has no effect. Turn it off under ${place}.`);
+    }
+    return texts.length ? h("div", { className: "notices" }, texts.map((text) => h("div", { className: "notice" }, text))) : null;
+  }
+
+  _accessCard() {
+    const { users, access, areas } = this._data;
+    const open = (u) => Object.values(access[u.id]).some((level) => level !== "none");
+    const user = users.find((u) => u.id === this._user) || users.find((u) => !u.admin && open(u)) || users.find(open) || users[0];
+    this._user = user.id;
+    const select = h(
+      "select",
+      { "aria-label": "User", onChange: () => { this._user = select.value; this._render(); } },
+      users.map((u) => h("option", { value: u.id }, u.admin ? `${u.name} (administrator)` : u.name)),
+    );
+    select.value = user.id;
+    return card(
+      "Access per user",
+      "What an AI can do when it is signed in as this user. New users start with everything hidden.",
+      h("div", { className: "body" }, select, h("div", { className: "legend muted small" }, Object.values(LEVELS).map(([label, name]) => h("span", {}, icon(name), label)))),
+      areas.map((area) => this._areaRow(user, area, access[user.id][area.id])),
+    );
+  }
+
+  _areaRow(user, area, level) {
+    const [name, image, contains, read, write] = AREAS[area.id];
+    const risky = area.id === "security" && level === "write";
+    return h(
+      "div",
+      { className: "row", "data-area": area.id },
+      icon(image),
+      h(
+        "div",
+        { className: "text" },
+        h("div", {}, name),
+        h("div", { className: "muted small" }, contains),
+        h("div", { className: risky ? "small risk" : "small" }, { none: "Hidden", read, write }[level]),
+      ),
+      h(
+        "div",
+        { className: risky ? "segments risky" : "segments", role: "group", "aria-label": `${name}: access for ${user.name}` },
+        Object.entries(LEVELS).map(([key, [label, picture]]) => {
+          const possible = area.levels.includes(key);
+          const title = possible ? label : "This can only be read";
+          return h("button", { type: "button", "data-level": key, title, "aria-label": title, "aria-pressed": String(level === key), disabled: !possible, onClick: () => this._setLevel(user.id, area.id, key) }, icon(picture));
+        }),
+      ),
+    );
+  }
+
+  _addressCard() {
+    const address = `${window.location.origin}/api/mcp`;
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(address);
+        this._toast("Copied");
+      } catch {
+        this._toast("Select the address and copy it yourself");
+      }
+    };
+    return card(
+      "Address for your AI",
+      "The same for every AI. Sign in as the user whose access it should have. Connect it again when you give it something new.",
+      h("div", { className: "body" }, h("div", { className: "code" }, address), h("div", { className: "end" }, h("button", { type: "button", onClick: copy }, icon("mdi:content-copy"), "Copy"))),
+    );
+  }
+
+  _instructionsCard() {
+    const save = h("button", { type: "button", className: "primary", disabled: this._draft === null, onClick: () => this._saveInstructions() }, "Save");
+    const text = h("textarea", {
+      "aria-label": "Instructions",
+      maxlength: 10000,
+      placeholder: "For example: The shopping list is called Groceries. Ask before you turn off the heating.",
+      value: this._draft ?? this._data.instructions,
+      onInput: () => {
+        this._draft = text.value === this._data.instructions ? null : text.value;
+        save.disabled = this._draft === null;
+      },
+    });
+    return card("Instructions", "Every AI with access is asked to read this first.", h("div", { className: "body" }, text, h("div", { className: "end" }, save)));
+  }
+}
+
+customElements.define("mcp-access-control-panel", McpAccessControlPanel);
