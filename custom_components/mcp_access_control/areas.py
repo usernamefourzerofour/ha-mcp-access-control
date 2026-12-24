@@ -1,7 +1,8 @@
 """The areas that access is set for, and what each of them contains.
 
-This file is the whole list of what an AI can do. Actions that are not listed here
-cannot be run, so nothing new is included when Home Assistant adds an action.
+This file is the whole list of what an area gives. Actions that are not listed here
+cannot be run, unless an administrator chose them by name (see actions.py), so nothing
+new is included when Home Assistant adds an action.
 """
 
 from homeassistant.components.cover import CoverDeviceClass
@@ -40,6 +41,9 @@ _DOMAINS = {
     "script": AUTOMATIONS,
     "scene": AUTOMATIONS,
 }
+
+# Actions of these belong to an area and cannot be chosen one by one.
+AREA_DOMAINS = frozenset({*_DOMAINS, "cover"})
 
 # A cover only counts as a device if it says that it covers a window. Any other cover,
 # also one that does not say what it is, may be a way into the house.

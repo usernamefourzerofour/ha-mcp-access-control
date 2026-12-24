@@ -8,10 +8,12 @@ from homeassistant.const import CONF_LLM_HASS_API
 from homeassistant.core import HomeAssistant, callback
 import probatio
 
-from .access import levels_of
+from .access import actions_of, levels_of
+from .actions import async_describe, can_be_chosen
 from .areas import AREAS, READ_ONLY_AREAS
 from .const import (
     CONF_ACCESS,
+    CONF_ACTIONS,
     CONF_INSTRUCTIONS,
     DOMAIN,
     HIDDEN,
@@ -33,7 +35,7 @@ _BYPASSES = {
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
-    for command in (ws_get, ws_set_access, ws_set_instructions):
+    for command in (ws_get, ws_set_access, ws_set_action, ws_set_instructions):
         websocket_api.async_register_command(hass, command)
 
 
@@ -96,6 +98,13 @@ async def ws_get(
                 for area in AREAS
             ],
             "access": {user["id"]: levels_of(entry, user["id"]) for user in users},
+            "actions": [
+                {key: item[key] for key in ("action", "name", "description", "only_returns_data")}
+                for item in await async_describe(hass)
+            ],
+            "allowed_actions": {
+                user["id"]: sorted(actions_of(entry, user["id"])) for user in users
+            },
             "instructions": entry.options.get(CONF_INSTRUCTIONS, ""),
             "server": _server(hass),
         },
@@ -130,6 +139,44 @@ async def ws_set_access(
     access = {id_: v for id_, v in entry.options.get(CONF_ACCESS, {}).items() if id_ in users}
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_ACCESS: {**access, msg["user"]: levels}}
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_action",
+        probatio.Required("user"): str,
+        probatio.Required("action"): str,
+        probatio.Required("allowed"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_action(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let one user run one action, or stop it."""
+    users = {user["id"] for user in await _async_users(hass)}
+    if (entry := _entry(hass, connection, msg)) is None:
+        return
+    if msg["user"] not in users:
+        connection.send_error(msg["id"], "invalid", "Unknown user.")
+        return
+    action = msg["action"]
+    if msg["allowed"] and not (
+        can_be_chosen(action) and hass.services.has_service(*action.split(".", 1))
+    ):
+        connection.send_error(msg["id"], "invalid", "This action cannot be chosen.")
+        return
+    chosen = actions_of(entry, msg["user"]) - {action}
+    if msg["allowed"]:
+        chosen |= {action}
+    # Users who no longer exist are left out.
+    stored = {id_: v for id_, v in entry.options.get(CONF_ACTIONS, {}).items() if id_ in users}
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_ACTIONS: {**stored, msg["user"]: sorted(chosen)}},
     )
     connection.send_result(msg["id"])
 

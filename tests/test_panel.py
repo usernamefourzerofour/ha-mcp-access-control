@@ -76,6 +76,7 @@ async def test_page_is_for_administrators(
     for command in (
         {"type": f"{DOMAIN}/get"},
         {"type": f"{DOMAIN}/set_access", "user": "x", "area": "lists", "level": "write"},
+        {"type": f"{DOMAIN}/set_action", "user": "x", "action": "a.b", "allowed": True},
         {"type": f"{DOMAIN}/set_instructions", "instructions": "x"},
     ):
         await client.send_json_auto_id(command)

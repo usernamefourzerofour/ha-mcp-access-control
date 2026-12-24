@@ -24,6 +24,16 @@ Open **MCP access control** in the sidebar and choose a user. Each area is hidde
 - The AI can never change the setup of Home Assistant, restart it, or add and remove devices.
 - An entity does not have to be exposed to voice assistants.
 
+### Allowed actions
+
+The areas cover the most common things. To let an AI use something else, find the action under **Allowed actions** on the same page and allow it for the user, for example `weather.get_forecasts` or an action of a custom integration. The AI sees the allowed actions with `ha__list_actions` and runs them with `ha__call_action`.
+
+- No action is allowed from the start.
+- An action runs as the user. Its integration can still refuse, for example if it only lets administrators in, or has its own list of users.
+- An entity given to an action must be one the user can already see. Whole rooms, devices and labels, and templates, are refused.
+- You are responsible for what you allow: an action can do whatever its integration built it to do, and its answer can mention things that are hidden. The page marks the ones that can change something.
+- Actions that belong to an area above are set there. Actions that restart, reload, update or set up Home Assistant, or that talk to its voice assistant, cannot be allowed.
+
 Details worth knowing:
 
 - A cover counts as a blind only if its type is awning, blind, curtain, shade or shutter. A garage door, gate, door, window or cover without a type is under *Locks, alarm and gates*. Set the type on the entity itself.
@@ -53,4 +63,4 @@ Tools of other integrations have their own settings.
 
 ## Tools
 
-All names start with `ha__`: `get_instructions`, `get_states`, `get_list_items`, `change_list`, `get_events`, `create_event`, `control_devices`, `control_media`, `control_security` and `run_automation`, and Home Assistant's own reading tools for automations, logs, history and configuration. The complete list of tools and actions is in [`areas.py`](custom_components/mcp_access_control/areas.py). Nothing is added to it automatically when Home Assistant gets new actions.
+All names start with `ha__`: `get_instructions`, `get_states`, `get_list_items`, `change_list`, `get_events`, `create_event`, `control_devices`, `control_media`, `control_security`, `run_automation`, `list_actions` and `call_action`, and Home Assistant's own reading tools for automations, logs, history and configuration. What each area gives is listed in [`areas.py`](custom_components/mcp_access_control/areas.py). Nothing is added to it automatically when Home Assistant gets new actions.

@@ -26,6 +26,8 @@ const WARNINGS = {
   automations: ["Let the AI run automations?", "An automation or script can do anything you built it to do, also with things that are hidden here, such as unlocking a door."],
 };
 
+const MAX_FOUND = 20;
+
 const STYLE = `
   :host {
     --top: var(--safe-area-inset-top, 0px); --right: var(--safe-area-inset-right, 0px); --bottom: var(--safe-area-inset-bottom, 0px);
@@ -61,7 +63,7 @@ const STYLE = `
     font: inherit; color: var(--primary-text-color); cursor: pointer; border: 1px solid var(--line); border-radius: 20px; background: transparent;
     min-height: 40px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; --mdc-icon-size: 20px;
   }
-  button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--text-primary-color, #fff); }
   button.danger { background: var(--error-color, #db4437); border-color: var(--error-color, #db4437); color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
@@ -81,7 +83,7 @@ const STYLE = `
   .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; --mdc-icon-size: 18px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .notice { padding: 10px 16px; border-radius: 12px; background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent); }
-  select, textarea { width: 100%; font: inherit; font-size: 16px; color: var(--primary-text-color); min-height: 44px; padding: 8px 12px; background: var(--input-fill-color, var(--soft)); border: 1px solid var(--line); border-radius: 8px; }
+  select, input, textarea { width: 100%; font: inherit; font-size: 16px; color: var(--primary-text-color); min-height: 44px; padding: 8px 12px; background: var(--input-fill-color, var(--soft)); border: 1px solid var(--line); border-radius: 8px; }
   textarea { resize: vertical; min-height: 140px; }
   .code { font-family: var(--code-font-family, monospace); font-size: 13px; overflow-wrap: anywhere; }
   .end { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
@@ -121,6 +123,7 @@ class McpAccessControlPanel extends HTMLElement {
     this._data = null;
     this._user = null;
     this._draft = null; // instructions that are not saved yet
+    this._search = ""; // the text to find an action by
     this._error = "";
     this._refresh = () => { if (!document.hidden) this._load(); };
   }
@@ -172,7 +175,7 @@ class McpAccessControlPanel extends HTMLElement {
       this._error = err.message || "Could not load the page.";
     }
     // Do not take the text field away from someone who is writing in it.
-    if (this.shadowRoot.activeElement?.tagName !== "TEXTAREA") this._render();
+    if (!["TEXTAREA", "INPUT"].includes(this.shadowRoot.activeElement?.tagName)) this._render();
   }
 
   _toast(text) {
@@ -209,6 +212,19 @@ class McpAccessControlPanel extends HTMLElement {
     this.shadowRoot.querySelector(`[data-area="${area}"] [data-level="${level}"]`)?.focus();
   }
 
+  async _setAction(user, item, allowed) {
+    const warning = [`Let the AI run ${item.action}?`, "This action can change something. An AI can misunderstand you, or be tricked by text that it reads, such as an email."];
+    if (allowed && !item.only_returns_data && !(await this._confirm(warning))) return;
+    try {
+      await this._ws("set_action", { user, action: item.action, allowed });
+    } catch (err) {
+      this._toast(`Not saved: ${err.message}`);
+    }
+    await this._load();
+    const next = this.shadowRoot.querySelector(`[data-action="${item.action}"] button`) || this.shadowRoot.querySelector("input");
+    next?.focus();
+  }
+
   async _saveInstructions() {
     const text = this._draft;
     try {
@@ -227,7 +243,7 @@ class McpAccessControlPanel extends HTMLElement {
       return;
     }
     const top = this._main.scrollTop;
-    this._main.replaceChildren(h("div", { className: "page" }, this._notices(), this._accessCard(), h("div", { className: "side" }, this._addressCard(), this._instructionsCard())));
+    this._main.replaceChildren(h("div", { className: "page" }, this._notices(), h("div", { className: "side" }, this._accessCard(), this._actionsCard()), h("div", { className: "side" }, this._addressCard(), this._instructionsCard())));
     this._main.scrollTop = top;
   }
 
@@ -248,7 +264,7 @@ class McpAccessControlPanel extends HTMLElement {
 
   _accessCard() {
     const { users, access, areas } = this._data;
-    const open = (u) => Object.values(access[u.id]).some((level) => level !== "none");
+    const open = (u) => this._data.allowed_actions[u.id].length || Object.values(access[u.id]).some((level) => level !== "none");
     const user = users.find((u) => u.id === this._user) || users.find((u) => !u.admin && open(u)) || users.find(open) || users[0];
     this._user = user.id;
     const select = h(
@@ -288,6 +304,46 @@ class McpAccessControlPanel extends HTMLElement {
           return h("button", { type: "button", "data-level": key, title, "aria-label": title, "aria-pressed": String(level === key), disabled: !possible, onClick: () => this._setLevel(user.id, area.id, key) }, icon(picture));
         }),
       ),
+    );
+  }
+
+  _actionsCard() {
+    const { actions, allowed_actions: allowed } = this._data;
+    const user = this._user;
+    // One that was chosen earlier may belong to an integration that is not loaded now.
+    const chosen = allowed[user].map((action) => actions.find((a) => a.action === action) || { action, name: action, description: "Not available right now", only_returns_data: true });
+    const found = h("div");
+    const show = () => {
+      const words = this._search.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = words.length ? actions.filter((a) => !allowed[user].includes(a.action) && words.every((word) => `${a.action} ${a.name}`.toLowerCase().includes(word))) : [];
+      const more = hits.length > MAX_FOUND ? `${hits.length - MAX_FOUND} more. Write more to narrow it down.` : words.length && !hits.length ? "Nothing found. Lights, locks and other things in the list above are set there." : "";
+      found.replaceChildren(...hits.slice(0, MAX_FOUND).map((a) => this._actionRow(user, a, false)), ...(more ? [h("div", { className: "row muted small" }, more)] : []));
+    };
+    const search = h("input", { type: "search", "aria-label": "Find an action", placeholder: "Find an action, for example weather", value: this._search, onInput: () => { this._search = search.value; show(); } });
+    show();
+    return card(
+      "Allowed actions",
+      "Single actions from any integration that an AI may run as this user. The integration can have its own setting for who may use them.",
+      chosen.map((a) => this._actionRow(user, a, true)),
+      h("div", { className: "body", style: "padding-top: 12px; border-top: 1px solid var(--line)" }, search),
+      found,
+    );
+  }
+
+  _actionRow(user, item, allowed) {
+    const label = allowed ? "Remove" : "Allow";
+    return h(
+      "div",
+      { className: "row", "data-action": item.action },
+      h(
+        "div",
+        { className: "text" },
+        h("div", {}, item.name),
+        h("div", { className: "code muted" }, item.action),
+        item.description ? h("div", { className: "muted small" }, item.description) : null,
+        item.only_returns_data ? null : h("div", { className: "small risk" }, "Can change something"),
+      ),
+      h("button", { type: "button", "aria-label": `${label} ${item.action}`, onClick: () => this._setAction(user, item, !allowed) }, label),
     );
   }
 

@@ -5,15 +5,24 @@ from operator import attrgetter
 from typing import Any, override
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, State
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import llm
+from homeassistant.core import (
+    HomeAssistant,
+    State,
+    SupportsResponse,
+    split_entity_id,
+    valid_entity_id,
+)
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers import entity_registry as er, llm
 from homeassistant.helpers.json import json_dumps
+from homeassistant.helpers.template import is_template_string
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import JsonObjectType, JsonValueType, json_loads
 import probatio
+import voluptuous as vol
 
 from .access import Access, async_get_access
+from .actions import async_describe
 from .areas import (
     ACTIONS,
     AUTOMATIONS,
@@ -628,6 +637,126 @@ class RunAutomationTool(ControlTool):
         return access.can_write(AUTOMATIONS)
 
 
+class ListActionsTool(AccessTool):
+    """List the actions that were chosen by name."""
+
+    name = f"{PREFIX}__list_actions"
+    title = "List actions"
+    description = (
+        f"List the extra Home Assistant actions that {PREFIX}__call_action can run for this user, "
+        "with their fields."
+    )
+    parameters = probatio.Schema({})
+
+    @staticmethod
+    @override
+    def is_allowed(access: Access) -> bool:
+        return bool(access.actions)
+
+    @override
+    async def async_run(
+        self, hass: HomeAssistant, args: dict[str, Any], access: Access, context: llm.LLMContext
+    ) -> JsonObjectType:
+        return {"actions": list[JsonValueType](await async_describe(hass, access.actions))}
+
+
+def _named_entities(value: Any, key: str = "") -> list[tuple[str, bool]]:
+    """Return every entity ID in the data, and whether its field is for entities."""
+    if isinstance(value, dict):
+        return [found for k, v in value.items() for found in _named_entities(v, str(k))]
+    if isinstance(value, list):
+        return [found for v in value for found in _named_entities(v, key)]
+    if not isinstance(value, str):
+        return []
+    is_field = "entity" in key or "entities" in key
+    return [
+        (part, is_field)
+        for part in (part.strip().lower() for part in value.split(","))
+        if is_field or valid_entity_id(part)
+    ]
+
+
+def _has_template(value: Any) -> bool:
+    """Return True if a template is hidden anywhere in the data."""
+    if isinstance(value, dict):
+        return any(_has_template(k) or _has_template(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_has_template(v) for v in value)
+    return isinstance(value, str) and is_template_string(value)
+
+
+class CallActionTool(AccessTool):
+    """Run an action that was chosen by name."""
+
+    name = f"{PREFIX}__call_action"
+    title = "Call an action"
+    description = (
+        f"Run one of the actions from {PREFIX}__list_actions and get its answer, if it has one. "
+        "Call that tool first to see the fields. Only change something when the user asks for it."
+    )
+    annotations = llm.ToolAnnotations(
+        read_only=False, destructive=True, idempotent=False, open_world=True
+    )
+    parameters = probatio.Schema(
+        {
+            probatio.Required("action", description="For example 'weather.get_forecasts'."): _TEXT,
+            probatio.Optional(
+                "data", description="The fields of the action, also entity_id. No templates."
+            ): dict,
+        }
+    )
+
+    @staticmethod
+    @override
+    def is_allowed(access: Access) -> bool:
+        return bool(access.actions)
+
+    @override
+    async def async_run(
+        self, hass: HomeAssistant, args: dict[str, Any], access: Access, context: llm.LLMContext
+    ) -> JsonObjectType:
+        action = args["action"].lower()
+        # An action that was not chosen looks the same as one that does not exist.
+        if action not in access.actions or not hass.services.has_service(*split_entity_id(action)):
+            raise ToolError(f"Not found: {action}. {PREFIX}__list_actions shows what you can run.")
+        data = args.get("data", {})
+        # These could reach entities that are hidden.
+        if groups := {"area_id", "device_id", "floor_id", "label_id", "target"} & set(data):
+            raise ToolError(f"Use entity_id instead of {', '.join(sorted(groups))}.")
+        if _has_template(data):
+            raise ToolError("Templates cannot be used.")
+        registry = er.async_get(hass)
+        for entity_id, is_field in _named_entities(data):
+            exists = (
+                hass.states.get(entity_id) is not None or registry.async_get(entity_id) is not None
+            )
+            if (exists and not access.can_read_entity(hass, entity_id)) or (
+                is_field and not exists
+            ):
+                raise ToolError(f"Not found: {entity_id}")
+        domain, service = split_entity_id(action)
+        returns = hass.services.supports_response(domain, service) is not SupportsResponse.NONE
+        try:
+            response = await hass.services.async_call(
+                domain,
+                service,
+                data,
+                blocking=True,
+                context=context.context,
+                return_response=returns,
+            )
+        except Unauthorized as err:
+            raise ToolError(
+                f"{action} refused this user. Its integration may have its own setting for who "
+                "can use it."
+            ) from err
+        except vol.Invalid as err:
+            raise ToolError(str(err)) from err
+        if returns:
+            return {"success": True, "response": _json_value(response)}
+        return {"success": True}
+
+
 TOOLS: tuple[Callable[[ConfigEntry], AccessTool], ...] = (
     GetInstructionsTool,
     GetStatesTool,
@@ -639,4 +768,6 @@ TOOLS: tuple[Callable[[ConfigEntry], AccessTool], ...] = (
     ControlMediaTool,
     ControlSecurityTool,
     RunAutomationTool,
+    ListActionsTool,
+    CallActionTool,
 )

@@ -6,8 +6,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
+from .actions import can_be_chosen
 from .areas import AREAS, READ_ONLY_AREAS, area_of
-from .const import CONF_ACCESS, HIDDEN, LEVELS, READ, WRITE
+from .const import CONF_ACCESS, CONF_ACTIONS, HIDDEN, LEVELS, READ, WRITE
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class Access:
     """What one user may do."""
 
     levels: dict[str, str] = field(default_factory=dict)
+    actions: frozenset[str] = frozenset()
 
     def can_read(self, area: str) -> bool:
         """Return True if the user may read the area."""
@@ -26,8 +28,8 @@ class Access:
 
     @property
     def any(self) -> bool:
-        """Return True if the user may read at least one area."""
-        return any(self.can_read(area) for area in AREAS)
+        """Return True if the user may read at least one area or run a chosen action."""
+        return bool(self.actions) or any(self.can_read(area) for area in AREAS)
 
     @property
     def everything(self) -> bool:
@@ -45,6 +47,12 @@ def levels_of(entry: ConfigEntry, user_id: str) -> dict[str, str]:
     return {area: level if (level := stored.get(area)) in LEVELS else HIDDEN for area in AREAS}
 
 
+def actions_of(entry: ConfigEntry, user_id: str) -> frozenset[str]:
+    """Return the actions that were chosen for a user."""
+    stored = entry.options.get(CONF_ACTIONS, {}).get(user_id, [])
+    return frozenset(action for action in stored if can_be_chosen(action))
+
+
 async def async_get_access(
     hass: HomeAssistant, entry: ConfigEntry, llm_context: llm.LLMContext
 ) -> Access:
@@ -58,4 +66,4 @@ async def async_get_access(
     user = await hass.auth.async_get_user(user_id) if user_id else None
     if user is None or not user.is_active:
         return Access()
-    return Access(levels_of(entry, user.id))
+    return Access(levels_of(entry, user.id), actions_of(entry, user.id))

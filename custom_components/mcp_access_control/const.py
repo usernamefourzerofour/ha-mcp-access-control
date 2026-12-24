@@ -5,6 +5,7 @@ API_NAME = "ha-mcp-access-control"
 PREFIX = "ha"
 
 CONF_ACCESS = "access"
+CONF_ACTIONS = "actions"
 CONF_INSTRUCTIONS = "instructions"
 MAX_INSTRUCTIONS_LENGTH = 10_000
 
