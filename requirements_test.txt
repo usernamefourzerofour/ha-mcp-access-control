@@ -2,7 +2,8 @@
 pytest-homeassistant[bluetooth]==2026.12.3
 ruff==0.17.5
 # Requirements of the integrations the tests load, from the manifest.json files of
-# Home Assistant 2026.12.3: mcp_server, conversation, recorder, frontend, hassio and local_calendar.
+# Home Assistant 2026.12.3: mcp_server, conversation, recorder, frontend, hassio,
+# local_calendar and tts.
 mcp==2.3.0
 aiohttp_sse==2.2.0
 anyio==4.16.0
@@ -14,3 +15,4 @@ psutil-home-assistant==0.0.1
 home-assistant-frontend==20261125.7
 aiohasupervisor==0.11.0
 ical==14.3.1
+mutagen==1.48.1
