@@ -2,14 +2,28 @@ name: Validate
 
 on:
   push:
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   hassfest:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: home-assistant/actions/hassfest@master
+      # master is the documented version. Pinned, so that a run uses code that was looked at.
+      - uses: home-assistant/actions/hassfest@e3fb68ebda13d88a0d695082f471ba2c83d025fb
+
+  hacs:
+    # HACS only reads public repositories.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa
+        with:
+          category: integration
 
   tests:
     runs-on: ubuntu-latest
@@ -22,3 +36,29 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -q -n auto
+
+  release:
+    # Makes a release when main has a version that has none yet.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [hassfest, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version custom_components/mcp_access_control/manifest.json)
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already released."
+            exit 0
+          fi
+          awk -v heading="## $version" '$0 == heading {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for $version"
+            exit 1
+          fi
+          gh release create "v$version" --target "$GITHUB_SHA" --title "$version" --notes-file notes.md

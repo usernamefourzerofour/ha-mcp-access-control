@@ -14,6 +14,10 @@ A Home Assistant custom integration (domain `mcp_access_control`) with a set of 
 - Websocket commands and the panel require an administrator.
 - Use synthetic data in tests. Never commit personal data, addresses or tokens.
 
+## Releases
+
+Raise `version` in `manifest.json` and add a section with that number at the top of `CHANGELOG.md`. When that is pushed to `main` and the checks pass, the workflow makes the release with that text. HACS users get releases, not `main`.
+
 ## Development
 
     pip install -r requirements_test.txt

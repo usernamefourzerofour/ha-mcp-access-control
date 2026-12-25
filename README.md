@@ -2,7 +2,9 @@
 
 A Home Assistant custom integration that lets you choose what an AI may see and do in your home, for each user it can sign in as. The AI connects through Home Assistant's own MCP server.
 
-It replaces [ha-mcp-readonly](https://github.com/usernamefourzerofour/ha-mcp-readonly).
+Home Assistant's MCP server gives every user the same tools. With this integration, one AI can get the shopping list and nothing else, while another may also turn on the lights and read your mail. Everything is hidden until you open it.
+
+<img src="docs/page.png" alt="The page MCP access control, with one user, the areas of the home and the tools of another integration" width="800">
 
 ## Access
 
@@ -57,11 +59,13 @@ Details worth knowing:
 
 Requires Home Assistant 2026.12 or later.
 
-1. Add this repository to HACS as a custom repository of type *Integration* and download it, or copy `custom_components/mcp_access_control` to `/config/custom_components`.
+1. Add this repository to HACS as a custom repository of type *Integration* and download it, or copy `custom_components/mcp_access_control` from the [newest release](https://github.com/usernamefourzerofour/ha-mcp-access-control/releases/latest) to `/config/custom_components`.
+
+   [![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=usernamefourzerofour&repository=ha-mcp-access-control&category=integration)
 2. Restart Home Assistant.
 3. Go to **Settings > Devices & services > Add integration** and choose **ha-mcp-access-control**.
 4. Open **MCP access control** in the sidebar and give access to the user your AI signs in as.
-5. Go to **Settings > Devices & services > Model Context Protocol** and its options. Select **ha-mcp-access-control**. Leave the rest unselected, also **Device control**, **Home Assistant** and **ha-mcp-readonly**: they give their tools without asking this integration. Turn off **Require an administrator account** if the AI has its own user.
+5. Go to **Settings > Devices & services > Model Context Protocol** and its options. Select **ha-mcp-access-control**. Leave the rest unselected, also **Device control** and **Home Assistant**: they give their tools without asking this integration. Turn off **Require an administrator account** if the AI has its own user.
 6. Connect the AI to `/api/mcp` on your Home Assistant, signed in as that user.
 
 The page tells you if a setting of the MCP server is in the way.
@@ -75,3 +79,11 @@ Actions, pages and entities of other integrations have their own settings. See a
 ## Tools
 
 All of its own names start with `ha__`: `get_instructions`, `get_states`, `get_list_items`, `change_list`, `get_events`, `create_event`, `control_devices`, `control_media`, `control_security`, `run_automation`, `list_actions` and `call_action`, and Home Assistant's own reading tools for automations, logs, history and configuration. What each area gives is listed in [`areas.py`](custom_components/mcp_access_control/areas.py). Nothing is added to it automatically when Home Assistant gets new actions.
+
+## Help and changes
+
+- What is new in each version: [CHANGELOG.md](CHANGELOG.md)
+- Something does not work: [open an issue](https://github.com/usernamefourzerofour/ha-mcp-access-control/issues)
+- A way around the access: [report it in private](SECURITY.md)
+
+This is an unofficial project, and is not part of Home Assistant. It is written with the help of AI. [MIT license](LICENSE).

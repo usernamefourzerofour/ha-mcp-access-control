@@ -1,0 +1,33 @@
+# Changelog
+
+Each version here is a [release](https://github.com/usernamefourzerofour/ha-mcp-access-control/releases). The numbers follow [semantic versioning](https://semver.org): before 1.0.0, a new middle number can change how something works.
+
+## 0.5.0
+
+The first public release.
+
+- Added an icon, a license and a security policy.
+
+## 0.4.1
+
+- The page always shows at the top which sets of tools are also selected in the options of the MCP server, where the access chosen here has no effect.
+
+## 0.4.0
+
+- **Show tools** lists the tools of another integration, and lets you choose them one by one for each user. A tool that an update adds later stays hidden until you choose it.
+
+## 0.3.1
+
+- Fixed: an AI could not find the tools of an integration that was also selected directly in the MCP server, because Home Assistant renamed them.
+
+## 0.3.0
+
+- Set access to the tools that other integrations offer, for each user.
+
+## 0.2.0
+
+- Allow single actions of any integration by name, for each user.
+
+## 0.1.0
+
+- Choose for each user what an AI may see and do, area by area. Everything is hidden from the start.
