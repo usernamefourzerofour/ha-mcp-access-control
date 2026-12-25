@@ -6,6 +6,7 @@ registered as an LLM API. An integration that relies on this should register its
 users instead of letting too many in.
 """
 
+from collections.abc import Callable, Iterable
 import logging
 from typing import Any, override
 
@@ -73,6 +74,8 @@ async def async_get_instance(api: llm.API, llm_context: llm.LLMContext) -> llm.A
 def may_use(access: Access, api_id: str, tool: llm.Tool) -> bool:
     """Return True if the user may use the tool. One that says nothing counts as writing."""
     level = access.toolsets.get(api_id, HIDDEN)
+    if isinstance(level, list):
+        return tool.name in level
     return level == WRITE or (level == READ and tool.annotations.read_only)
 
 
@@ -140,6 +143,44 @@ async def async_get_tools(
     return list(tools.values()), prompts, serializers
 
 
+def _for_page(tools: Iterable[llm.Tool]) -> list[dict[str, str]]:
+    """Return the names of the tools and what they do, sorted by name."""
+    return [
+        {"name": tool.name, "description": tool.description or ""}
+        for tool in sorted(tools, key=lambda tool: tool.name)
+    ]
+
+
+async def async_change_tool(
+    api: llm.API,
+    llm_context: llm.LLMContext,
+    current: Callable[[], str | list[str]],
+    name: str,
+    allowed: bool,
+) -> list[str]:
+    """Return the names of the chosen tools after one is added or removed.
+
+    Raises ValueError if the integration does not have the tool. The access is read
+    last, so that two quick changes do not undo each other.
+    """
+    instance = await async_get_instance(api, llm_context)
+    tools = {tool.name: tool.annotations.read_only for tool in instance.tools} if instance else {}
+    before = current()
+    if isinstance(before, list):
+        chosen = set(before)
+    elif instance is None:
+        raise ValueError
+    else:
+        chosen = {
+            tool for tool, reads in tools.items() if before == WRITE or (before == READ and reads)
+        }
+    if allowed:
+        if name not in tools:
+            raise ValueError
+        return sorted(chosen | {name})
+    return sorted(chosen - {name})
+
+
 async def async_describe(
     hass: HomeAssistant, llm_context: llm.LLMContext, known: set[str]
 ) -> list[dict[str, Any]]:
@@ -154,8 +195,8 @@ async def async_describe(
                 "name": api.name,
                 "available": instance is not None,
                 "requires_admin": api.requires_admin,
-                "reads": sorted(tool.name for tool in tools if tool.annotations.read_only),
-                "writes": sorted(tool.name for tool in tools if not tool.annotations.read_only),
+                "reads": _for_page(tool for tool in tools if tool.annotations.read_only),
+                "writes": _for_page(tool for tool in tools if not tool.annotations.read_only),
             }
         )
     for api_id in sorted(known - {item["id"] for item in result}):

@@ -75,6 +75,13 @@ const STYLE = `
   .narrow .row { flex-wrap: wrap; }
   .narrow .row > .text { flex: 1 1 60%; }
   .narrow .row > .segments { margin-left: 36px; }
+  .link { border: 0; min-height: 32px; padding: 0 8px; margin: 2px 0 0 -8px; color: var(--accent); font-size: 13px; gap: 4px; }
+  .tools { padding: 0 18px 14px 54px; display: grid; gap: 6px; }
+  .tools h3 { margin: 6px 0 0; font-size: 13px; font-weight: 500; }
+  .tools ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .tools label { display: flex; gap: 12px; padding: 4px 0; cursor: pointer; }
+  .tools label > div { flex: 1; min-width: 0; }
+  .tools input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
   .segments { display: inline-flex; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; flex: none; }
   .segments button { border: 0; border-radius: 0; min-width: 44px; min-height: 40px; padding: 0; color: var(--muted); }
   .segments button + button { border-left: 1px solid var(--line); }
@@ -112,6 +119,12 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
+// The descriptions are written for an AI and can be long. The first sentence says what it does.
+const firstSentence = (text) => {
+  const first = text.trim().split(/(?<=[.!?])\s/)[0];
+  return first.length > 200 ? `${first.slice(0, 199).trimEnd()}…` : first;
+};
+
 const icon = (name) => h("ha-icon", { icon: name, "aria-hidden": "true" });
 
 function card(title, sub, ...children) {
@@ -125,6 +138,7 @@ class McpAccessControlPanel extends HTMLElement {
     this._data = null;
     this._user = null;
     this._draft = null; // instructions that are not saved yet
+    this._shown = new Set(); // the integrations whose tools are listed
     this._search = ""; // the text to find an action by
     this._error = "";
     this._refresh = () => { if (!document.hidden) this._load(); };
@@ -169,7 +183,7 @@ class McpAccessControlPanel extends HTMLElement {
     this._render();
   }
 
-  async _load() {
+  async _load(always) {
     try {
       this._data = await this._ws("get");
       this._error = "";
@@ -177,7 +191,7 @@ class McpAccessControlPanel extends HTMLElement {
       this._error = err.message || "Could not load the page.";
     }
     // Do not take the text field away from someone who is writing in it.
-    if (!["TEXTAREA", "INPUT"].includes(this.shadowRoot.activeElement?.tagName)) this._render();
+    if (always || !["TEXTAREA", "INPUT"].includes(this.shadowRoot.activeElement?.tagName) || this.shadowRoot.activeElement.type === "checkbox") this._render();
   }
 
   _toast(text) {
@@ -224,6 +238,19 @@ class McpAccessControlPanel extends HTMLElement {
     }
     await this._load();
     [...this.shadowRoot.querySelectorAll("[data-toolset]")].find((row) => row.dataset.toolset === set.id)?.querySelector(`[data-level="${level}"]`)?.focus();
+  }
+
+  async _setTool(user, set, name, allowed, changes) {
+    const warning = [`Let the AI use ${name}?`, TOOLSET_WARNING(set.name)[1]];
+    if (!allowed || !changes || (await this._confirm(warning))) {
+      try {
+        await this._ws("set_tool", { user, toolset: set.id, tool: name, allowed });
+      } catch (err) {
+        this._toast(`Not saved: ${err.message}`);
+      }
+    }
+    await this._load(true);
+    [...this.shadowRoot.querySelectorAll("[data-tool]")].find((box) => box.dataset.tool === name)?.focus();
   }
 
   async _setAction(user, item, allowed) {
@@ -331,7 +358,7 @@ class McpAccessControlPanel extends HTMLElement {
     const user = users.find((u) => u.id === this._user);
     return card(
       "Tools of other integrations",
-      "What an AI can do with them as this user. An integration can have its own settings, which still apply.",
+      "What an AI can do with them as this user. An integration can have its own settings, which still apply and can leave tools out.",
       toolsets.length ? toolsets.map((set) => this._toolsetRow(user, set, access[user.id][set.id] || "none")) : h("div", { className: "row muted small" }, "No other integration offers tools."),
     );
   }
@@ -339,9 +366,11 @@ class McpAccessControlPanel extends HTMLElement {
   _toolsetRow(user, set, level) {
     const count = (n) => `${n} ${n === 1 ? "tool" : "tools"}`;
     const all = set.reads.length + set.writes.length;
-    const text = { none: "Hidden", read: `Can use the ${count(set.reads.length)} that only read`, write: `Can use all ${count(all)}` }[level];
+    const chosen = Array.isArray(level) ? [...set.reads, ...set.writes].filter((tool) => level.includes(tool.name)).length : 0;
+    const text = Array.isArray(level) ? `Can use ${chosen} of ${count(all)}, chosen one by one` : { none: "Hidden", read: `Can use the ${count(set.reads.length)} that only read`, write: `Can use all ${count(all)}` }[level];
     const possible = { none: true, read: set.available && set.reads.length > 0, write: set.available && set.writes.length > 0 };
-    return h(
+    const shown = set.available && all > 0 && this._shown.has(set.id);
+    const row = h(
       "div",
       { className: "row", "data-toolset": set.id },
       icon("mdi:puzzle-outline"),
@@ -351,6 +380,7 @@ class McpAccessControlPanel extends HTMLElement {
         h("div", {}, set.name),
         h("div", { className: "muted small" }, set.available ? `${set.reads.length} read, ${set.writes.length} can change something` : "Not available right now"),
         set.available ? h("div", { className: "small" }, text) : null,
+        set.available && all ? h("button", { type: "button", className: "link", "data-show": "", "aria-expanded": String(shown), "aria-label": `${shown ? "Hide" : "Show"} the tools of ${set.name}`, onClick: () => this._showTools(set) }, shown ? "Hide tools" : "Show and choose tools", icon(shown ? "mdi:chevron-up" : "mdi:chevron-down")) : null,
       ),
       h(
         "div",
@@ -360,6 +390,39 @@ class McpAccessControlPanel extends HTMLElement {
           return h("button", { type: "button", "data-level": key, title, "aria-label": title, "aria-pressed": String(level === key), disabled: !possible[key] && level !== key, onClick: () => this._setToolset(user.id, set, key) }, icon(picture));
         }),
       ),
+    );
+    return shown ? [row, this._toolList(user, set, level)] : row;
+  }
+
+  _showTools(set) {
+    if (!this._shown.delete(set.id)) this._shown.add(set.id);
+    this._render();
+    [...this.shadowRoot.querySelectorAll("[data-toolset]")].find((row) => row.dataset.toolset === set.id)?.querySelector("[data-show]")?.focus();
+  }
+
+  _toolList(user, set, level) {
+    const chosen = Array.isArray(level) ? level : null;
+    const known = [...set.reads, ...set.writes].map((tool) => tool.name);
+    const gone = (chosen || []).filter((name) => !known.includes(name)).map((name) => ({ name, description: "" }));
+    const group = (title, tools, byLevel, changes) =>
+      tools.length
+        ? [
+            h("h3", {}, title),
+            h("ul", {}, tools.map((tool) => {
+              const on = chosen ? chosen.includes(tool.name) : byLevel;
+              const box = h("input", { type: "checkbox", "data-tool": tool.name, onChange: () => this._setTool(user.id, set, tool.name, box.checked, changes) });
+              box.checked = on;
+              return h("li", {}, h("label", {}, box, h("div", {}, h("div", { className: "code" }, tool.name), h("div", { className: "muted small" }, firstSentence(tool.description)))));
+            })),
+          ]
+        : null;
+    return h(
+      "div",
+      { className: "tools", role: "group", "aria-label": `Tools of ${set.name} for ${user.name}` },
+      group("Only read", set.reads, level !== "none", false),
+      group("Can change something", set.writes, level === "write", true),
+      group("Not offered right now", gone, true, false),
+      chosen ? h("p", { className: "muted small" }, "Tools that an update adds later are hidden until you tick them. Hidden, Read only or Read and write above replaces your choice.") : null,
     );
   }
 

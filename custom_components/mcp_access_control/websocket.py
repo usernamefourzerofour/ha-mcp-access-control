@@ -27,6 +27,7 @@ from .const import (
 )
 from .toolsets import (
     NOT_TOOLSETS,
+    async_change_tool,
     async_describe as async_describe_toolsets,
     async_get_toolsets,
     async_served_directly,
@@ -36,7 +37,14 @@ from .toolsets import (
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
-    for command in (ws_get, ws_set_access, ws_set_action, ws_set_instructions, ws_set_toolset):
+    for command in (
+        ws_get,
+        ws_set_access,
+        ws_set_action,
+        ws_set_instructions,
+        ws_set_tool,
+        ws_set_toolset,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
@@ -87,6 +95,19 @@ def _server(hass: HomeAssistant) -> dict[str, Any]:
     }
 
 
+def _page_context(
+    connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> llm.LLMContext:
+    """Return the context to ask other integrations for their tools, as the administrator."""
+    return llm.LLMContext(
+        platform=DOMAIN,
+        context=connection.context(msg),
+        language="*",
+        assistant=None,
+        device_id=None,
+    )
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/get"})
 @websocket_api.async_response
@@ -98,13 +119,7 @@ async def ws_get(
         return
     users = await _async_users(hass)
     toolset_access = {user["id"]: toolsets_of(entry, user["id"]) for user in users}
-    llm_context = llm.LLMContext(
-        platform=DOMAIN,
-        context=connection.context(msg),
-        language="*",
-        assistant=None,
-        device_id=None,
-    )
+    llm_context = _page_context(connection, msg)
     connection.send_result(
         msg["id"],
         {
@@ -226,14 +241,67 @@ async def ws_set_toolset(
     if level != HIDDEN and toolset not in {api.id for api in async_get_toolsets(hass)}:
         connection.send_error(msg["id"], "invalid", "These tools are not available.")
         return
-    chosen = {k: v for k, v in toolsets_of(entry, msg["user"]).items() if k != toolset}
-    if level != HIDDEN:
-        chosen[toolset] = level
+    _save_toolset(hass, entry, users, msg["user"], toolset, level)
+    connection.send_result(msg["id"])
+
+
+@callback
+def _save_toolset(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    users: set[str],
+    user: str,
+    toolset: str,
+    access: str | list[str],
+) -> None:
+    """Save a level, or the names of the chosen tools."""
+    chosen = {k: v for k, v in toolsets_of(entry, user).items() if k != toolset}
+    if access and access != HIDDEN:
+        chosen[toolset] = access
     # Users who no longer exist are left out.
     stored = {id_: v for id_, v in entry.options.get(CONF_TOOLSETS, {}).items() if id_ in users}
     hass.config_entries.async_update_entry(
-        entry, options={**entry.options, CONF_TOOLSETS: {**stored, msg["user"]: chosen}}
+        entry, options={**entry.options, CONF_TOOLSETS: {**stored, user: chosen}}
     )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_tool",
+        probatio.Required("user"): str,
+        probatio.Required("toolset"): str,
+        probatio.Required("tool"): str,
+        probatio.Required("allowed"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_tool(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Allow or hide one tool of another integration for one user."""
+    users = {user["id"] for user in await _async_users(hass)}
+    if (entry := _entry(hass, connection, msg)) is None:
+        return
+    user, toolset = msg["user"], msg["toolset"]
+    if user not in users:
+        connection.send_error(msg["id"], "invalid", "Unknown user.")
+        return
+    api = next((api for api in async_get_toolsets(hass) if api.id == toolset), None)
+    try:
+        if api is None:
+            raise ValueError
+        chosen = await async_change_tool(
+            api,
+            _page_context(connection, msg),
+            lambda: toolsets_of(entry, user).get(toolset, HIDDEN),
+            msg["tool"],
+            msg["allowed"],
+        )
+    except ValueError:
+        connection.send_error(msg["id"], "invalid", "This tool is not available.")
+        return
+    _save_toolset(hass, entry, users, user, toolset, chosen)
     connection.send_result(msg["id"])
 
 

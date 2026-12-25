@@ -73,7 +73,7 @@ def router(server: HomeAssistant) -> FakeAPI:
     return api
 
 
-def allow(agent: Agent, **levels: str) -> None:
+def allow(agent: Agent, **levels: str | list[str]) -> None:
     """Replace the sets of tools of the user."""
     entry = agent.hass.config_entries.async_entries(DOMAIN)[0]
     sets = {**entry.options.get("toolsets", {}), agent.user_id: levels}
@@ -120,6 +120,66 @@ async def test_levels(make_agent: MakeAgent, router: FakeAPI) -> None:
     allow(agent)
     assert await agent.tools() == set()
     assert (await call(agent, "router_status"))[0]
+
+
+async def test_tools_chosen_one_by_one(make_agent: MakeAgent, router: FakeAPI) -> None:
+    """Exactly the chosen tools are given, also when the integration gets new ones."""
+    agent = await make_agent()
+    own = {"ha__get_instructions", "ha__llm__GetDateTime"}
+    allow(agent, router=["router_reboot"])
+    assert await agent.tools() == {"router_reboot"} | own
+    assert not (await call(agent, "router_reboot"))[0]
+    failed, text = await call(agent, "router_status")
+    assert failed and "not found" in text
+    router.tools.append(FakeTool("router_new", READS))
+    assert await agent.tools() == {"router_reboot"} | own
+    allow(agent, router=[])
+    assert await agent.tools() == set()
+
+
+async def test_choose_tools_on_the_page(
+    server: HomeAssistant, make_agent: MakeAgent, router: FakeAPI, hass_ws_client: Any
+) -> None:
+    """A tick starts from the level that the user has."""
+    agent, other = await make_agent(), await make_agent()
+    client = await hass_ws_client(server)
+
+    async def send(command: str, **data: Any) -> dict[str, Any]:
+        data = {"user": agent.user_id, "toolset": "router", **data}
+        await client.send_json_auto_id({"type": f"{DOMAIN}/{command}", **data})
+        return await client.receive_json()
+
+    def saved() -> Any:
+        entry = server.config_entries.async_entries(DOMAIN)[0]
+        return entry.options["toolsets"][agent.user_id].get("router")
+
+    allow(other, router="read")
+    assert (await send("set_toolset", level="read"))["success"]
+    assert (await send("set_tool", tool="router_reboot", allowed=True))["success"]
+    assert saved() == ["router_reboot", "router_status"]
+    assert (await send("set_toolset", level="write"))["success"]
+    assert (await send("set_tool", tool="router_reboot", allowed=False))["success"]
+    assert saved() == ["router_status", "router_unmarked"]
+    for wrong in ({"tool": "no"}, {"tool": "router_reboot", "toolset": "assist"}, {"user": "x"}):
+        result = await send("set_tool", **{"tool": "router_reboot", "allowed": True, **wrong})
+        assert not result["success"]
+    assert saved() == ["router_status", "router_unmarked"]
+
+    # Two quick changes both count.
+    message = {"type": f"{DOMAIN}/set_tool", "user": agent.user_id, "toolset": "router"}
+    await client.send_json_auto_id({**message, "tool": "router_reboot", "allowed": True})
+    await client.send_json_auto_id({**message, "tool": "router_status", "allowed": False})
+    assert (await client.receive_json())["success"] and (await client.receive_json())["success"]
+    assert saved() == ["router_reboot", "router_unmarked"]
+
+    # One can be taken away while the integration fails, but not given.
+    router.broken = True
+    assert not (await send("set_tool", tool="router_status", allowed=True))["success"]
+    assert (await send("set_tool", tool="router_reboot", allowed=False))["success"]
+    assert (await send("set_tool", tool="router_unmarked", allowed=False))["success"]
+    assert saved() is None
+    router.broken = False
+    assert "router_status" in await other.tools()
 
 
 async def test_users_are_separate(make_agent: MakeAgent, router: FakeAPI) -> None:
@@ -241,8 +301,11 @@ async def test_page(
             "name": "Router",
             "available": True,
             "requires_admin": True,
-            "reads": ["router_status"],
-            "writes": ["router_reboot", "router_unmarked"],
+            "reads": [{"name": "router_status", "description": "Description of router_status"}],
+            "writes": [
+                {"name": name, "description": f"Description of {name}"}
+                for name in ("router_reboot", "router_unmarked")
+            ],
         }
     ]
     assert data["toolset_access"][agent.user_id] == {}
@@ -277,5 +340,15 @@ async def test_page_command_is_for_administrators(
     client = await hass_ws_client(server, hass_read_only_access_token)
     await client.send_json_auto_id(
         {"type": f"{DOMAIN}/set_toolset", "user": "x", "toolset": "router", "level": "write"}
+    )
+    assert (await client.receive_json())["error"]["code"] == "unauthorized"
+    await client.send_json_auto_id(
+        {
+            "type": f"{DOMAIN}/set_tool",
+            "user": "x",
+            "toolset": "router",
+            "tool": "router_status",
+            "allowed": True,
+        }
     )
     assert (await client.receive_json())["error"]["code"] == "unauthorized"

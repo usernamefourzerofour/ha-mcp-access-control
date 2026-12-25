@@ -17,8 +17,8 @@ class Access:
 
     levels: dict[str, str] = field(default_factory=dict)
     actions: frozenset[str] = frozenset()
-    # Only the sets of tools that are not hidden.
-    toolsets: dict[str, str] = field(default_factory=dict)
+    # Only the sets of tools that are not hidden: a level, or the names of the chosen tools.
+    toolsets: dict[str, str | list[str]] = field(default_factory=dict)
 
     def can_read(self, area: str) -> bool:
         """Return True if the user may read the area."""
@@ -60,10 +60,18 @@ def actions_of(entry: ConfigEntry, user_id: str) -> frozenset[str]:
     return frozenset(action for action in stored if can_be_chosen(action))
 
 
-def toolsets_of(entry: ConfigEntry, user_id: str) -> dict[str, str]:
-    """Return the sets of tools that a user has access to. All others are hidden."""
+def toolsets_of(entry: ConfigEntry, user_id: str) -> dict[str, str | list[str]]:
+    """Return the sets of tools that a user has access to. All others are hidden.
+
+    Each has a level, or the names of the tools that were chosen one by one. A tool that
+    an update adds later is then hidden until it is chosen too.
+    """
     stored = entry.options.get(CONF_TOOLSETS, {}).get(user_id, {})
-    return {api_id: level for api_id, level in stored.items() if level in (READ, WRITE)}
+    return {
+        api_id: access
+        for api_id, access in stored.items()
+        if access in (READ, WRITE) or (isinstance(access, list) and access)
+    }
 
 
 async def async_get_access(
