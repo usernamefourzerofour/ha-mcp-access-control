@@ -31,7 +31,7 @@ Other integrations can offer tools of their own. They are listed on the same pag
 - *Read only* gives the tools that say that they only read. A tool that does not say so counts as one that can change something.
 - **Show tools** lists the tools by name, with what they do. Tick them to choose exactly which ones the user gets. A tool that an update of the integration adds later is then hidden until you tick it. Choosing a level again replaces your ticks.
 - The tools keep their own names, and run as the user. Settings of the integration still apply, for example which files are shared or whether it may send email.
-- Do not also select the integration in the options of the MCP server. That gives its tools without asking this integration, and then the choice here has no effect. The page tells you if you do. To move an integration over without a break, first set the access here for every user, and then remove it in the MCP server.
+- Do not also select the integration in the options of the MCP server. That gives its tools without asking this integration, and then the choice here has no effect. The page tells you at the top if you do. To move an integration over without a break, first set the access here for every user, and then remove it in the MCP server.
 - An integration that leaves the choice of users to this one should register its tools with `requires_admin=True`. If it is selected in the MCP server by mistake, every user who is not an administrator is refused, and nobody gets more than they should.
 - This only covers the tools. It does not hide the entities or actions of the integration.
 

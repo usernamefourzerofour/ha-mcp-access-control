@@ -299,8 +299,9 @@ class McpAccessControlPanel extends HTMLElement {
       if (s.bypasses.length) texts.push(`${s.bypasses.join(", ")} ${s.bypasses.length > 1 ? "are" : "is"} also selected and can give an AI more than you choose here. Remove ${s.bypasses.length > 1 ? "them" : "it"} under ${place}.`);
       for (const set of s.everything ? [] : s.direct) {
         const given = Object.values(this._data.toolset_access).some((sets) => sets[set.id]);
-        if (set.requires_admin) texts.push(`${set.name} is selected directly and requires an administrator, so all other users are refused. Remove it under ${place} and give access to it here instead.`);
-        else if (given) texts.push(`${set.name} is also selected directly, so what you choose here has no effect yet: only its own settings apply. When the access here is right for every user, remove it under ${place}.`);
+        if (set.requires_admin) texts.push(`${set.name} is also selected in the MCP server and requires an administrator, so users who are not administrators get no tools at all. Remove it under ${place} and give access to it here instead.`);
+        else if (given) texts.push(`${set.name} is also selected in the MCP server, so what you choose here has no effect yet: only its own settings apply. When the access here is right for every user, remove it under ${place}.`);
+        else texts.push(`${set.name} is also selected in the MCP server, so every user can get its tools, although it is hidden here. Only its own settings apply. Remove it under ${place} and give access to it here instead.`);
       }
       if (s.require_admin) texts.push(`Only administrators can connect. Turn off “Require an administrator account” under ${place} to let the other users in.`);
       if (s.read_only) texts.push(`“Read-only” is on, so “Read and write” has no effect. Turn it off under ${place}.`);
