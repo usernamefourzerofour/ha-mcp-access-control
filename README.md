@@ -74,6 +74,11 @@ The page tells you if a setting of the MCP server is in the way.
 
 The limit is on the tools, not on the sign-in. An AI, or anyone else, with the token of a user can also use Home Assistant's own API, which lets every user control devices and lets administrators do everything. Ordinary AI apps only use the tools. Give an AI its own user who is not an administrator.
 
+The MCP server also has addresses that go around this integration, whatever you choose here:
+
+- `/api/mcp/assist` is open to every user. It gives Home Assistant's own tools for the entities that are exposed to Assist. Only expose what any AI with a user may see and control, under **Settings > Voice assistants > Expose**, and turn off exposing new entities there.
+- `/api/mcp/<name of a set of tools>` gives all the tools of that set, for example those of another integration. It is only open to administrators, which is one more reason not to make the AI's user one.
+
 Actions, pages and entities of other integrations have their own settings. See also [Tools of other integrations](#tools-of-other-integrations).
 
 ## Tools
