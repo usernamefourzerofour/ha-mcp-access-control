@@ -176,7 +176,7 @@ class GetStatesTool(AccessTool):
     @staticmethod
     @override
     def is_allowed(access: Access) -> bool:
-        return access.any
+        return access.home
 
     @override
     async def async_run(

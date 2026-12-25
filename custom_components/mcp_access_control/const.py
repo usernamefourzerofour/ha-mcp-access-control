@@ -6,6 +6,7 @@ PREFIX = "ha"
 
 CONF_ACCESS = "access"
 CONF_ACTIONS = "actions"
+CONF_TOOLSETS = "toolsets"
 CONF_INSTRUCTIONS = "instructions"
 MAX_INSTRUCTIONS_LENGTH = 10_000
 

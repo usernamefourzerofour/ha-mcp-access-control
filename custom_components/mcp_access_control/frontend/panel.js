@@ -26,6 +26,8 @@ const WARNINGS = {
   automations: ["Let the AI run automations?", "An automation or script can do anything you built it to do, also with things that are hidden here, such as unlocking a door."],
 };
 
+const TOOLSET_WARNING = (name) => [`Let the AI change things in ${name}?`, "An AI can misunderstand you, or be tricked by text that it reads, such as an email. Settings of the integration itself still apply."];
+
 const MAX_FOUND = 20;
 
 const STYLE = `
@@ -212,6 +214,18 @@ class McpAccessControlPanel extends HTMLElement {
     this.shadowRoot.querySelector(`[data-area="${area}"] [data-level="${level}"]`)?.focus();
   }
 
+  async _setToolset(user, set, level) {
+    if ((this._data.toolset_access[user][set.id] || "none") === level) return;
+    if (level === "write" && set.writes.length && !(await this._confirm(TOOLSET_WARNING(set.name)))) return;
+    try {
+      await this._ws("set_toolset", { user, toolset: set.id, level });
+    } catch (err) {
+      this._toast(`Not saved: ${err.message}`);
+    }
+    await this._load();
+    [...this.shadowRoot.querySelectorAll("[data-toolset]")].find((row) => row.dataset.toolset === set.id)?.querySelector(`[data-level="${level}"]`)?.focus();
+  }
+
   async _setAction(user, item, allowed) {
     const warning = [`Let the AI run ${item.action}?`, "This action can change something. An AI can misunderstand you, or be tricked by text that it reads, such as an email."];
     if (allowed && !item.only_returns_data && !(await this._confirm(warning))) return;
@@ -243,7 +257,7 @@ class McpAccessControlPanel extends HTMLElement {
       return;
     }
     const top = this._main.scrollTop;
-    this._main.replaceChildren(h("div", { className: "page" }, this._notices(), h("div", { className: "side" }, this._accessCard(), this._actionsCard()), h("div", { className: "side" }, this._addressCard(), this._instructionsCard())));
+    this._main.replaceChildren(h("div", { className: "page" }, this._notices(), h("div", { className: "side" }, this._accessCard(), this._toolsetsCard(), this._actionsCard()), h("div", { className: "side" }, this._addressCard(), this._instructionsCard())));
     this._main.scrollTop = top;
   }
 
@@ -256,6 +270,11 @@ class McpAccessControlPanel extends HTMLElement {
       if (!s.selected) texts.push(`The AI does not get these tools yet. Select ha-mcp-access-control under ${place}.`);
       if (s.everything) texts.push(`“Expose all AI tools” is on, so an AI can do more than you choose here. Turn it off under ${place} and select the tools one by one.`);
       if (s.bypasses.length) texts.push(`${s.bypasses.join(", ")} ${s.bypasses.length > 1 ? "are" : "is"} also selected and can give an AI more than you choose here. Remove ${s.bypasses.length > 1 ? "them" : "it"} under ${place}.`);
+      for (const set of s.everything ? [] : s.direct) {
+        const given = Object.values(this._data.toolset_access).some((sets) => sets[set.id]);
+        if (set.requires_admin) texts.push(`${set.name} is selected directly and requires an administrator, so all other users are refused. Remove it under ${place} and give access to it here instead.`);
+        else if (given) texts.push(`${set.name} is also selected directly, so what you choose here does not limit it. Remove it under ${place}.`);
+      }
       if (s.require_admin) texts.push(`Only administrators can connect. Turn off “Require an administrator account” under ${place} to let the other users in.`);
       if (s.read_only) texts.push(`“Read-only” is on, so “Read and write” has no effect. Turn it off under ${place}.`);
     }
@@ -264,7 +283,7 @@ class McpAccessControlPanel extends HTMLElement {
 
   _accessCard() {
     const { users, access, areas } = this._data;
-    const open = (u) => this._data.allowed_actions[u.id].length || Object.values(access[u.id]).some((level) => level !== "none");
+    const open = (u) => this._data.allowed_actions[u.id].length || Object.keys(this._data.toolset_access[u.id]).length || Object.values(access[u.id]).some((level) => level !== "none");
     const user = users.find((u) => u.id === this._user) || users.find((u) => !u.admin && open(u)) || users.find(open) || users[0];
     this._user = user.id;
     const select = h(
@@ -302,6 +321,43 @@ class McpAccessControlPanel extends HTMLElement {
           const possible = area.levels.includes(key);
           const title = possible ? label : "This can only be read";
           return h("button", { type: "button", "data-level": key, title, "aria-label": title, "aria-pressed": String(level === key), disabled: !possible, onClick: () => this._setLevel(user.id, area.id, key) }, icon(picture));
+        }),
+      ),
+    );
+  }
+
+  _toolsetsCard() {
+    const { toolsets, toolset_access: access, users } = this._data;
+    const user = users.find((u) => u.id === this._user);
+    return card(
+      "Tools of other integrations",
+      "What an AI can do with them as this user. An integration can have its own settings, which still apply.",
+      toolsets.length ? toolsets.map((set) => this._toolsetRow(user, set, access[user.id][set.id] || "none")) : h("div", { className: "row muted small" }, "No other integration offers tools."),
+    );
+  }
+
+  _toolsetRow(user, set, level) {
+    const count = (n) => `${n} ${n === 1 ? "tool" : "tools"}`;
+    const all = set.reads.length + set.writes.length;
+    const text = { none: "Hidden", read: `Can use the ${count(set.reads.length)} that only read`, write: `Can use all ${count(all)}` }[level];
+    const possible = { none: true, read: set.available && set.reads.length > 0, write: set.available && set.writes.length > 0 };
+    return h(
+      "div",
+      { className: "row", "data-toolset": set.id },
+      icon("mdi:puzzle-outline"),
+      h(
+        "div",
+        { className: "text" },
+        h("div", {}, set.name),
+        h("div", { className: "muted small" }, set.available ? `${set.reads.length} read, ${set.writes.length} can change something` : "Not available right now"),
+        set.available ? h("div", { className: "small" }, text) : null,
+      ),
+      h(
+        "div",
+        { className: "segments", role: "group", "aria-label": `${set.name}: access for ${user.name}` },
+        Object.entries(LEVELS).map(([key, [label, picture]]) => {
+          const title = possible[key] ? label : !set.available ? "Not available right now" : key === "read" ? "None of these tools only read" : "These tools only read";
+          return h("button", { type: "button", "data-level": key, title, "aria-label": title, "aria-pressed": String(level === key), disabled: !possible[key] && level !== key, onClick: () => this._setToolset(user.id, set, key) }, icon(picture));
         }),
       ),
     );

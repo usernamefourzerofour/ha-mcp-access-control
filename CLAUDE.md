@@ -6,8 +6,8 @@ A Home Assistant custom integration (domain `mcp_access_control`) with a set of 
 
 - Everything is in English, except `translations/da.json`.
 - Everything is hidden for a user until an administrator opens it. That includes administrators, and new areas after an upgrade.
-- `areas.py` is the complete list of actions and core tools that an area gives. Any other action can only be called if an administrator chose it by name for that user, and `actions.py` lists what can never be chosen.
-- Do not add code for one particular integration. An integration that needs something more has its own actions and settings.
+- `areas.py` is the complete list of actions and core tools that an area gives. It does not cover the tools of other integrations, which `toolsets.py` passes on. Any other action can only be called if an administrator chose it by name for that user, and `actions.py` lists what can never be chosen.
+- Do not add code for one particular integration. An integration that needs something more has its own actions and settings. `toolsets.py` treats every set of tools alike; only the ones that reach the home itself (`NOT_TOOLSETS`) are left out.
 - No tool may change the setup of Home Assistant: no configuration, registries, integrations, restarts or files. `other` and `system` can only be read.
 - Check access both when listing tools and when calling them. A hidden entity looks the same as one that does not exist, also in error messages.
 - A user without access gets no tools, never an error. An error would refuse the whole `/api/mcp` address, also the tools of other integrations.

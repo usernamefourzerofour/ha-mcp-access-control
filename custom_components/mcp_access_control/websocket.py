@@ -6,15 +6,17 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_LLM_HASS_API
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import llm
 import probatio
 
-from .access import actions_of, levels_of
+from .access import actions_of, levels_of, toolsets_of
 from .actions import async_describe, can_be_chosen
 from .areas import AREAS, READ_ONLY_AREAS
 from .const import (
     CONF_ACCESS,
     CONF_ACTIONS,
     CONF_INSTRUCTIONS,
+    CONF_TOOLSETS,
     DOMAIN,
     HIDDEN,
     LEVELS,
@@ -22,20 +24,13 @@ from .const import (
     READ,
     WRITE,
 )
-
-# Other sets of tools that reach the same things, no matter what is chosen here.
-_BYPASSES = {
-    "assist": "Device control",
-    "homeassistant": "Home Assistant",
-    "ha_readonly": "ha-mcp-readonly",
-    "ha_lists": "ha-mcp-lists",
-}
+from .toolsets import NOT_TOOLSETS, async_describe as async_describe_toolsets, async_get_toolsets
 
 
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
-    for command in (ws_get, ws_set_access, ws_set_action, ws_set_instructions):
+    for command in (ws_get, ws_set_access, ws_set_action, ws_set_instructions, ws_set_toolset):
         websocket_api.async_register_command(hass, command)
 
 
@@ -73,7 +68,13 @@ def _server(hass: HomeAssistant) -> dict[str, Any]:
         "installed": True,
         "selected": everything or DOMAIN in selected,
         "everything": everything,
-        "bypasses": [name for api_id, name in _BYPASSES.items() if api_id in selected],
+        "bypasses": [name for api_id, name in NOT_TOOLSETS.items() if api_id in selected],
+        # Sets that are also served without asking this integration.
+        "direct": [
+            {"id": api.id, "name": api.name, "requires_admin": api.requires_admin}
+            for api in async_get_toolsets(hass)
+            if everything or api.id in selected
+        ],
         "require_admin": data.get("require_admin", False),
         "read_only": data.get("read_only", False),
     }
@@ -89,6 +90,14 @@ async def ws_get(
     if (entry := _entry(hass, connection, msg)) is None:
         return
     users = await _async_users(hass)
+    toolset_access = {user["id"]: toolsets_of(entry, user["id"]) for user in users}
+    llm_context = llm.LLMContext(
+        platform=DOMAIN,
+        context=connection.context(msg),
+        language="*",
+        assistant=None,
+        device_id=None,
+    )
     connection.send_result(
         msg["id"],
         {
@@ -105,6 +114,10 @@ async def ws_get(
             "allowed_actions": {
                 user["id"]: sorted(actions_of(entry, user["id"])) for user in users
             },
+            "toolsets": await async_describe_toolsets(
+                hass, llm_context, {api_id for sets in toolset_access.values() for api_id in sets}
+            ),
+            "toolset_access": toolset_access,
             "instructions": entry.options.get(CONF_INSTRUCTIONS, ""),
             "server": _server(hass),
         },
@@ -177,6 +190,42 @@ async def ws_set_action(
     hass.config_entries.async_update_entry(
         entry,
         options={**entry.options, CONF_ACTIONS: {**stored, msg["user"]: sorted(chosen)}},
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_toolset",
+        probatio.Required("user"): str,
+        probatio.Required("toolset"): str,
+        probatio.Required("level"): probatio.In(LEVELS),
+    }
+)
+@websocket_api.async_response
+async def ws_set_toolset(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Set the level of the tools of one other integration for one user."""
+    users = {user["id"] for user in await _async_users(hass)}
+    if (entry := _entry(hass, connection, msg)) is None:
+        return
+    if msg["user"] not in users:
+        connection.send_error(msg["id"], "invalid", "Unknown user.")
+        return
+    toolset, level = msg["toolset"], msg["level"]
+    # One that is gone can still be hidden, but not opened.
+    if level != HIDDEN and toolset not in {api.id for api in async_get_toolsets(hass)}:
+        connection.send_error(msg["id"], "invalid", "These tools are not available.")
+        return
+    chosen = {k: v for k, v in toolsets_of(entry, msg["user"]).items() if k != toolset}
+    if level != HIDDEN:
+        chosen[toolset] = level
+    # Users who no longer exist are left out.
+    stored = {id_: v for id_, v in entry.options.get(CONF_TOOLSETS, {}).items() if id_ in users}
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_TOOLSETS: {**stored, msg["user"]: chosen}}
     )
     connection.send_result(msg["id"])
 

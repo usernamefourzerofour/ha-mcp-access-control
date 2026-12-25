@@ -24,6 +24,16 @@ Open **MCP access control** in the sidebar and choose a user. Each area is hidde
 - The AI can never change the setup of Home Assistant, restart it, or add and remove devices.
 - An entity does not have to be exposed to voice assistants.
 
+### Tools of other integrations
+
+Other integrations can offer tools of their own. They are listed on the same page, and each is hidden, read only, or read and write for each user:
+
+- *Read only* gives the tools that say that they only read. A tool that does not say so counts as one that can change something.
+- The tools keep their own names, and run as the user. Settings of the integration still apply, for example which files are shared or whether it may send email.
+- Do not also select the integration in the options of the MCP server. That gives its tools without asking this integration. The page tells you if you do.
+- An integration that leaves the choice of users to this one should register its tools with `requires_admin=True`. If it is selected in the MCP server by mistake, every user who is not an administrator is refused, and nobody gets more than they should.
+- This only covers the tools. It does not hide the entities or actions of the integration.
+
 ### Allowed actions
 
 The areas cover the most common things. To let an AI use something else, find the action under **Allowed actions** on the same page and allow it for the user, for example `weather.get_forecasts` or an action of a custom integration. The AI sees the allowed actions with `ha__list_actions` and runs them with `ha__call_action`.
@@ -50,7 +60,7 @@ Requires Home Assistant 2026.12 or later.
 2. Restart Home Assistant.
 3. Go to **Settings > Devices & services > Add integration** and choose **ha-mcp-access-control**.
 4. Open **MCP access control** in the sidebar and give access to the user your AI signs in as.
-5. Go to **Settings > Devices & services > Model Context Protocol** and its options. Select **ha-mcp-access-control**. Leave **Device control**, **Home Assistant** and **ha-mcp-readonly** unselected: they give the same things without asking this integration. Turn off **Require an administrator account** if the AI has its own user.
+5. Go to **Settings > Devices & services > Model Context Protocol** and its options. Select **ha-mcp-access-control**. Leave the rest unselected, also **Device control**, **Home Assistant** and **ha-mcp-readonly**: they give their tools without asking this integration. Turn off **Require an administrator account** if the AI has its own user.
 6. Connect the AI to `/api/mcp` on your Home Assistant, signed in as that user.
 
 The page tells you if a setting of the MCP server is in the way.
@@ -59,8 +69,8 @@ The page tells you if a setting of the MCP server is in the way.
 
 The limit is on the tools, not on the sign-in. An AI, or anyone else, with the token of a user can also use Home Assistant's own API, which lets every user control devices and lets administrators do everything. Ordinary AI apps only use the tools. Give an AI its own user who is not an administrator.
 
-Tools of other integrations have their own settings.
+Actions, pages and entities of other integrations have their own settings. See also [Tools of other integrations](#tools-of-other-integrations).
 
 ## Tools
 
-All names start with `ha__`: `get_instructions`, `get_states`, `get_list_items`, `change_list`, `get_events`, `create_event`, `control_devices`, `control_media`, `control_security`, `run_automation`, `list_actions` and `call_action`, and Home Assistant's own reading tools for automations, logs, history and configuration. What each area gives is listed in [`areas.py`](custom_components/mcp_access_control/areas.py). Nothing is added to it automatically when Home Assistant gets new actions.
+All of its own names start with `ha__`: `get_instructions`, `get_states`, `get_list_items`, `change_list`, `get_events`, `create_event`, `control_devices`, `control_media`, `control_security`, `run_automation`, `list_actions` and `call_action`, and Home Assistant's own reading tools for automations, logs, history and configuration. What each area gives is listed in [`areas.py`](custom_components/mcp_access_control/areas.py). Nothing is added to it automatically when Home Assistant gets new actions.
