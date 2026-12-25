@@ -273,7 +273,7 @@ class McpAccessControlPanel extends HTMLElement {
       for (const set of s.everything ? [] : s.direct) {
         const given = Object.values(this._data.toolset_access).some((sets) => sets[set.id]);
         if (set.requires_admin) texts.push(`${set.name} is selected directly and requires an administrator, so all other users are refused. Remove it under ${place} and give access to it here instead.`);
-        else if (given) texts.push(`${set.name} is also selected directly, so what you choose here does not limit it. Remove it under ${place}.`);
+        else if (given) texts.push(`${set.name} is also selected directly, so what you choose here has no effect yet: only its own settings apply. When the access here is right for every user, remove it under ${place}.`);
       }
       if (s.require_admin) texts.push(`Only administrators can connect. Turn off “Require an administrator account” under ${place} to let the other users in.`);
       if (s.read_only) texts.push(`“Read-only” is on, so “Read and write” has no effect. Turn it off under ${place}.`);

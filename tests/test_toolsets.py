@@ -198,6 +198,31 @@ async def test_selected_directly_refuses_everyone_else(
     assert "router_status" not in await response.text()
 
 
+async def test_no_double_tools(server: HomeAssistant, make_agent: MakeAgent) -> None:
+    """An integration that is moved over keeps the names of its tools all the way."""
+    llm.async_register_api(server, FakeAPI(server, "mail", [FakeTool("mail_list", READS)]))
+    agent, other = await make_agent(), await make_agent()
+    allow(agent, mail="read")
+    entry = server.config_entries.async_entries("mcp_server")[0]
+    own = {"ha__get_instructions", "ha__llm__GetDateTime"}
+    for selected, for_the_other in (([DOMAIN, "mail"], {"mail_list"}), ([DOMAIN], set())):
+        server.config_entries.async_update_entry(
+            entry, data={**entry.data, "llm_hass_api": selected}
+        )
+        assert "mail_list" in await agent.tools()
+        assert await agent.tools() <= {"mail_list"} | own
+        assert not (await call(agent, "mail_list"))[0]
+        assert await other.tools() == for_the_other
+
+    # A conversation agent does not get its tools from the MCP server.
+    server.config_entries.async_update_entry(
+        entry, data={**entry.data, "llm_hass_api": [DOMAIN, "mail"]}
+    )
+    context = llm.LLMContext("assist", Context(user_id=agent.user_id), "en", None, None)
+    instance = await llm.async_get_api(server, DOMAIN, context)
+    assert "mail_list" in {tool.name for tool in instance.tools}
+
+
 async def test_page(
     server: HomeAssistant, make_agent: MakeAgent, router: FakeAPI, hass_ws_client: Any
 ) -> None:

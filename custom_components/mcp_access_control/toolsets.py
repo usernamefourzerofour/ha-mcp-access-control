@@ -10,12 +10,13 @@ import logging
 from typing import Any, override
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_LLM_HASS_API
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import llm
 from homeassistant.util.json import JsonObjectType
 
 from .access import Access, async_get_access
-from .const import DOMAIN, HIDDEN, PREFIX, READ, WRITE
+from .const import DOMAIN, HIDDEN, MCP_SERVER, PREFIX, READ, WRITE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +40,20 @@ def async_get_toolsets(hass: HomeAssistant) -> list[llm.API]:
         ),
         key=lambda api: api.name.casefold(),
     )
+
+
+@callback
+def async_served_directly(hass: HomeAssistant) -> set[str]:
+    """Return the ids of the sets that the MCP server also gives without asking us."""
+    entries = hass.config_entries.async_entries(MCP_SERVER, include_disabled=False)
+    if not entries:
+        return set()
+    data = entries[0].data
+    ids = {api.id for api in async_get_toolsets(hass)}
+    if data.get("all_llm_apis", False):
+        return ids
+    selected = data.get(CONF_LLM_HASS_API) or []
+    return ids & set([selected] if isinstance(selected, str) else selected)
 
 
 async def async_get_instance(api: llm.API, llm_context: llm.LLMContext) -> llm.APIInstance | None:
@@ -100,8 +115,11 @@ async def async_get_tools(
     tools: dict[str, llm.Tool] = {}
     prompts: list[str] = []
     serializers: list[Any] = []
+    # Home Assistant renames a tool that it gets from two places, and then an AI that knows
+    # the usual name cannot find it.
+    direct = async_served_directly(hass) if llm_context.platform == MCP_SERVER else set()
     for api in async_get_toolsets(hass):
-        if access.toolsets.get(api.id, HIDDEN) == HIDDEN:
+        if api.id in direct or access.toolsets.get(api.id, HIDDEN) == HIDDEN:
             continue
         if (instance := await async_get_instance(api, llm_context)) is None:
             continue

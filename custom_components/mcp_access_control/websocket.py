@@ -21,10 +21,16 @@ from .const import (
     HIDDEN,
     LEVELS,
     MAX_INSTRUCTIONS_LENGTH,
+    MCP_SERVER,
     READ,
     WRITE,
 )
-from .toolsets import NOT_TOOLSETS, async_describe as async_describe_toolsets, async_get_toolsets
+from .toolsets import (
+    NOT_TOOLSETS,
+    async_describe as async_describe_toolsets,
+    async_get_toolsets,
+    async_served_directly,
+)
 
 
 @callback
@@ -57,13 +63,14 @@ async def _async_users(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 def _server(hass: HomeAssistant) -> dict[str, Any]:
     """Return what the page needs to know about the settings of the MCP server."""
-    entries = hass.config_entries.async_entries("mcp_server", include_disabled=False)
+    entries = hass.config_entries.async_entries(MCP_SERVER, include_disabled=False)
     if not entries:
         return {"installed": False}
     data = entries[0].data
     everything = data.get("all_llm_apis", False)
     selected = data.get(CONF_LLM_HASS_API) or []
     selected = [selected] if isinstance(selected, str) else selected
+    direct = async_served_directly(hass)
     return {
         "installed": True,
         "selected": everything or DOMAIN in selected,
@@ -73,7 +80,7 @@ def _server(hass: HomeAssistant) -> dict[str, Any]:
         "direct": [
             {"id": api.id, "name": api.name, "requires_admin": api.requires_admin}
             for api in async_get_toolsets(hass)
-            if everything or api.id in selected
+            if api.id in direct
         ],
         "require_admin": data.get("require_admin", False),
         "read_only": data.get("read_only", False),

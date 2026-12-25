@@ -3,6 +3,7 @@
 DOMAIN = "mcp_access_control"
 API_NAME = "ha-mcp-access-control"
 PREFIX = "ha"
+MCP_SERVER = "mcp_server"
 
 CONF_ACCESS = "access"
 CONF_ACTIONS = "actions"
