@@ -28,6 +28,7 @@ WRITERS = {
     "media": {"ha__control_media"},
     "security": {"ha__control_security"},
     "automations": {"ha__run_automation", "ha__save_automation"},
+    "helpers": {"ha__control_helpers", "ha__save_helper"},
 }
 
 
@@ -58,7 +59,11 @@ async def test_one_area(make_agent: MakeAgent, area: str) -> None:
     agent = await make_agent(**{area: "read"})
     names = await agent.tools()
     core = {f"ha__{name}" for name, needed in CORE_TOOLS.items() if needed == area}
-    own = {"lists": {"ha__get_list_items"}, "calendars": {"ha__get_events"}}.get(area, set())
+    own = {
+        "lists": {"ha__get_list_items"},
+        "calendars": {"ha__get_events"},
+        "helpers": {"ha__get_helper_config"},
+    }.get(area, set())
     assert BASE | own <= names <= BASE | own | core
     listed = (await agent.rpc("tools/list"))["tools"]
     assert all(tool["annotations"]["readOnlyHint"] for tool in listed)

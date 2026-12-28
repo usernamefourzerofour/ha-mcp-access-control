@@ -2,6 +2,11 @@
 
 Each version here is a [release](https://github.com/usernamefourzerofour/ha-mcp-access-control/releases). The numbers follow [semantic versioning](https://semver.org): before 1.0.0, a new middle number can change how something works.
 
+## 0.8.0
+
+- **Helpers** have their own line on the page. *Read and write* lets an AI change their value, and create and edit them: toggles, numbers, texts, dropdowns, dates, buttons, counters, timers and schedules. It cannot delete them, and you can undo what it created or edited.
+- After the update, users who could see *Sensors and everything else* can still see helpers. Nobody can change them until you choose it.
+
 ## 0.7.0
 
 - *Read and write* to automations, scripts and scenes now also lets an AI create and edit them, not only run them. It cannot delete them. The page lists what an AI changed, and you can undo it.

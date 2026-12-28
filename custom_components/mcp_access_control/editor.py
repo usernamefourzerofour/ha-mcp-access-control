@@ -1,7 +1,8 @@
-"""Creates and edits automations, scripts and scenes, in the files of the editor in Home Assistant.
+"""Creates and edits automations, scripts, scenes and helpers.
 
-Only what that editor can edit can be edited here. The config is checked the same way before
-it is saved, and what it was before is kept, so that an administrator can undo it on the page.
+Only what the editor in Home Assistant can edit can be edited here, in the same files. The
+config is checked the same way before it is saved, and what it was before is kept, so that an
+administrator can undo it on the page. See helpers.py for the helpers.
 """
 
 import asyncio
@@ -31,9 +32,12 @@ from homeassistant.util.json import json_loads
 from homeassistant.util.yaml import dump, load_yaml
 import probatio
 
+from . import helpers
+from .areas import HELPER_DOMAINS
 from .const import DOMAIN
 
 MAX_CHANGES = 50
+CHANGED = "It was changed in the meantime."
 
 type Config = dict[str, Any]
 
@@ -94,7 +98,7 @@ def _replace(path: str, kind: str, key: str, before: Config | None, after: Confi
     data = _load(path, kind)
     current = _find(data, key)
     if (None if current is None else _plain(current)) != before:
-        raise HomeAssistantError("It was changed in the meantime.")
+        raise HomeAssistantError(CHANGED)
     if isinstance(data, dict):
         if after is None:
             del data[key]
@@ -188,21 +192,60 @@ class Editor:
                     f"Not saved. Home Assistant does not load {about.path}, so "
                     f"configuration.yaml has to include it first."
                 )
-            self.changes = [
-                {
-                    "id": uuid.uuid4().hex,
-                    "time": dt_util.utcnow().timestamp(),
-                    "user": user_id,
-                    "kind": kind,
-                    "key": key,
-                    "name": name,
-                    "before": before,
-                    "after": config,
-                },
-                *self.changes,
-            ][:MAX_CHANGES]
-            await self._store.async_save(self.changes)
+            await self._async_remember(user_id, kind, key, name, before, config)
         return saved_as or entity_id or ""
+
+    async def async_save_helper(
+        self, kind: str, entity_id: str | None, config: Config, user_id: str
+    ) -> str:
+        """Create a helper, or replace the config of an existing one. Return its entity ID."""
+        async with self._lock:
+            key: str | None = None
+            before: Config | None = None
+            if entity_id is not None:
+                kind, key, found = helpers.find(self.hass, entity_id)
+                before = _plain(found)
+            config = {name: value for name, value in config.items() if name != "id"}
+            key = await helpers.async_write(self.hass, kind, key, config)
+            after = _plain(helpers.get_config(self.hass, kind, key) or {})
+            await self._async_remember(user_id, kind, key, after["name"], before, after)
+        registry = er.async_get(self.hass)
+        return registry.async_get_entity_id(kind, kind, key) or entity_id or ""
+
+    async def _async_remember(
+        self,
+        user_id: str,
+        kind: str,
+        key: str,
+        name: str,
+        before: Config | None,
+        after: Config,
+    ) -> None:
+        """Keep a change, so that it can be undone."""
+        change = {
+            "id": uuid.uuid4().hex,
+            "time": dt_util.utcnow().timestamp(),
+            "user": user_id,
+            "kind": kind,
+            "key": key,
+            "name": name,
+            "before": before,
+            "after": after,
+        }
+        self.changes = [change, *self.changes][:MAX_CHANGES]
+        await self._store.async_save(self.changes)
+
+    async def _async_undo_helper(
+        self, kind: str, key: str, before: Config | None, after: Config
+    ) -> None:
+        """Put back the config of a helper, or delete it, if it still is as it was saved."""
+        current = helpers.get_config(self.hass, kind, key)
+        if current is None or _plain(current) != after:
+            raise HomeAssistantError(CHANGED)
+        if before is None:
+            await helpers.async_delete(self.hass, kind, key)
+        else:
+            await helpers.async_write(self.hass, kind, key, before)
 
     async def async_undo(self, change_id: str) -> None:
         """Put back what was there before a change, or remove what it created."""
@@ -210,8 +253,10 @@ class Editor:
             change = next((item for item in self.changes if item["id"] == change_id), None)
             if change is None:
                 raise HomeAssistantError("This change is not known.")
-            await self._async_write(
-                change["kind"], change["key"], change["after"], change["before"]
-            )
+            kind, key, before, after = (change[k] for k in ("kind", "key", "before", "after"))
+            if kind in HELPER_DOMAINS:
+                await self._async_undo_helper(kind, key, before, after)
+            else:
+                await self._async_write(kind, key, after, before)
             self.changes = [item for item in self.changes if item is not change]
             await self._store.async_save(self.changes)

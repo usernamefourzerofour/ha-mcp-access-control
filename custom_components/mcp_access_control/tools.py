@@ -21,6 +21,7 @@ from homeassistant.util.json import JsonObjectType, JsonValueType, json_loads
 import probatio
 import voluptuous as vol
 
+from . import helpers
 from .access import Access, async_get_access
 from .actions import async_describe
 from .areas import (
@@ -29,6 +30,8 @@ from .areas import (
     CALENDARS,
     DEVICES,
     ENTITY_FIELDS,
+    HELPER_DOMAINS,
+    HELPERS,
     LISTS,
     MEDIA,
     SECURITY,
@@ -683,6 +686,94 @@ class SaveAutomationTool(AccessTool):
         return {"saved": saved, "created": entity_id is None}
 
 
+class GetHelperConfigTool(AccessTool):
+    """Read how a helper is set up."""
+
+    name = f"{PREFIX}__get_helper_config"
+    title = "Get the config of a helper"
+    description = (
+        "Get how a helper is set up, such as the options of a dropdown or the times of a schedule. "
+        f"{PREFIX}__get_states gives its value."
+    )
+    parameters = probatio.Schema(
+        {probatio.Required("entity_id", description="The entity ID of the helper."): _TEXT}
+    )
+
+    @staticmethod
+    @override
+    def is_allowed(access: Access) -> bool:
+        return access.can_read(HELPERS)
+
+    @override
+    async def async_run(
+        self, hass: HomeAssistant, args: dict[str, Any], access: Access, context: llm.LLMContext
+    ) -> JsonObjectType:
+        _kind, _key, config = helpers.find(hass, args["entity_id"])
+        return {"entity_id": args["entity_id"], "config": _json_value(config)}
+
+
+class ControlHelpersTool(ControlTool):
+    """Change the value of helpers."""
+
+    area = HELPERS
+    name = f"{PREFIX}__control_helpers"
+    title = "Change the value of helpers"
+    description = (
+        "Change the value of helpers: toggles, numbers, texts, dropdowns, dates and times, "
+        "buttons, counters and timers. Automations can react to it."
+    )
+
+    @staticmethod
+    @override
+    def is_allowed(access: Access) -> bool:
+        return access.can_write(HELPERS)
+
+
+class SaveHelperTool(AccessTool):
+    """Create and edit helpers."""
+
+    name = f"{PREFIX}__save_helper"
+    title = "Create or edit a helper"
+    description = (
+        "Create a helper, or edit how one is set up. It cannot delete. To change only the value, "
+        f"use {PREFIX}__control_helpers. Tell the user what you will save and get a yes first. To "
+        f"edit, first read the config with {PREFIX}__get_helper_config, and send all of it back "
+        "with your changes: what you leave out is removed. All have a name and can have an icon. "
+        "The rest, by kind: input_number: min, max, step, mode (slider or box), "
+        "unit_of_measurement; input_text: min, max, pattern; input_select: options; "
+        "input_datetime: has_date, has_time; counter: initial, step, minimum, maximum; timer: "
+        "duration (HH:MM:SS), restore; schedule: monday to sunday, each a list of from and to."
+    )
+    annotations = _WRITES
+    parameters = probatio.Schema(
+        {
+            probatio.Required("kind", description="The type."): probatio.In(HELPER_DOMAINS),
+            probatio.Optional(
+                "entity_id", description="The one to edit. Leave it out to create a new one."
+            ): _TEXT,
+            probatio.Required("config", description="The whole config."): dict,
+        }
+    )
+
+    @staticmethod
+    @override
+    def is_allowed(access: Access) -> bool:
+        return access.can_write(HELPERS)
+
+    @override
+    async def async_run(
+        self, hass: HomeAssistant, args: dict[str, Any], access: Access, context: llm.LLMContext
+    ) -> JsonObjectType:
+        kind, entity_id = args["kind"], args.get("entity_id")
+        if entity_id is not None and not entity_id.startswith(f"{kind}."):
+            raise ToolError(f"{entity_id} is not the entity ID of a {kind}.")
+        assert context.context and context.context.user_id
+        saved = await self.entry.runtime_data.async_save_helper(
+            kind, entity_id, args["config"], context.context.user_id
+        )
+        return {"saved": saved, "created": entity_id is None}
+
+
 class ListActionsTool(AccessTool):
     """List the actions that were chosen by name."""
 
@@ -815,6 +906,9 @@ TOOLS: tuple[Callable[[ConfigEntry], AccessTool], ...] = (
     ControlSecurityTool,
     RunAutomationTool,
     SaveAutomationTool,
+    GetHelperConfigTool,
+    ControlHelpersTool,
+    SaveHelperTool,
     ListActionsTool,
     CallActionTool,
 )

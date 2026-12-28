@@ -15,10 +15,11 @@ DEVICES = "devices"
 MEDIA = "media"
 SECURITY = "security"
 AUTOMATIONS = "automations"
+HELPERS = "helpers"
 OTHER = "other"
 SYSTEM = "system"
 
-AREAS = (LISTS, CALENDARS, DEVICES, MEDIA, SECURITY, AUTOMATIONS, OTHER, SYSTEM)
+AREAS = (LISTS, CALENDARS, DEVICES, MEDIA, SECURITY, AUTOMATIONS, HELPERS, OTHER, SYSTEM)
 READ_ONLY_AREAS = frozenset({OTHER, SYSTEM})
 
 _DOMAINS = {
@@ -44,6 +45,21 @@ _DOMAINS = {
 
 # Actions of these belong to an area and cannot be chosen one by one.
 AREA_DOMAINS = frozenset({*_DOMAINS, "cover"})
+
+# The helpers that Home Assistant saves in one common way, see helpers.py. Their actions can
+# also be chosen one by one, for a user who may only read helpers.
+HELPER_DOMAINS = (
+    "input_boolean",
+    "input_button",
+    "input_datetime",
+    "input_number",
+    "input_select",
+    "input_text",
+    "counter",
+    "schedule",
+    "timer",
+)
+_DOMAINS.update(dict.fromkeys(HELPER_DOMAINS, HELPERS))
 
 # A cover only counts as a device if it says that it covers a window. Any other cover,
 # also one that does not say what it is, may be a way into the house.
@@ -162,6 +178,28 @@ ACTIONS: dict[str, dict[str, tuple[str, ...]]] = {
         "script.turn_off": (),
         "scene.turn_on": ("transition",),
     },
+    HELPERS: {
+        "input_boolean.turn_on": (),
+        "input_boolean.turn_off": (),
+        "input_boolean.toggle": (),
+        "input_button.press": (),
+        "input_datetime.set_datetime": ("date", "time", "datetime", "timestamp"),
+        "input_number.set_value": ("value",),
+        "input_number.increment": (),
+        "input_number.decrement": (),
+        "input_select.select_option": ("option",),
+        "input_select.select_next": ("cycle",),
+        "input_select.select_previous": ("cycle",),
+        "input_text.set_value": ("value",),
+        "counter.increment": (),
+        "counter.decrement": (),
+        "counter.reset": (),
+        "counter.set_value": ("value",),
+        "timer.start": ("duration",),
+        "timer.pause": (),
+        "timer.cancel": (),
+        "timer.finish": (),
+    },
 }
 
 # Fields that name more entities. These must be in the area as well.
@@ -207,7 +245,7 @@ def area_of(hass: HomeAssistant, entity_id: str) -> str:
     domain = split_entity_id(entity_id)[0]
     entry = er.async_get(hass).async_get(entity_id)
     # Such as the switch for an option of a device. That is setup, not a plug.
-    if entry and entry.entity_category and domain not in ("automation", "script", "scene"):
+    if entry and entry.entity_category and _DOMAINS.get(domain) not in (AUTOMATIONS, HELPERS):
         return OTHER if _DOMAINS.get(domain) != SECURITY else SECURITY
     if domain == "cover":
         state = hass.states.get(entity_id)

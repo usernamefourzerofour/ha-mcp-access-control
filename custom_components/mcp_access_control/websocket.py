@@ -429,7 +429,7 @@ async def ws_set_limit(
 async def ws_undo(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Undo what an AI changed in an automation, script or scene."""
+    """Undo what an AI changed in an automation, script, scene or helper."""
     if (entry := _entry(hass, connection, msg)) is None:
         return
     try:

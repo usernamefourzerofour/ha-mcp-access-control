@@ -18,12 +18,13 @@ Open **MCP access control** in the sidebar and choose a user. Each area is hidde
 | Media players | See what is playing | Play, pause, volume, source |
 | Locks, alarm and gates (also valves and sirens) | See their state | Lock, unlock, open, arm and disarm |
 | Automations, scripts and scenes | See what they contain and when they ran | Run, create and edit them |
+| Helpers (toggles, numbers, texts, dropdowns, dates, buttons, counters, timers and schedules) | See their value and how they are set up | Change their value, create and edit them |
 | Sensors and everything else | See their state | - |
 | Logs, problems and history (also integrations, devices and energy) | See them | - |
 
 - Everything is hidden from the start, for every user, also administrators.
 - A change applies at once. Most AI apps only fetch the list of tools when they connect, so connect again after giving access to something new.
-- Apart from automations, scripts and scenes, there is no tool that changes the setup of Home Assistant, restarts it, or adds and removes devices.
+- Apart from automations, scripts, scenes and helpers, there is no tool that changes the setup of Home Assistant, restarts it, or adds and removes devices.
 - An entity does not have to be exposed to voice assistants.
 
 ### How long
@@ -61,6 +62,8 @@ Details worth knowing:
 - A switch that is a setting of a device, such as "LED indicator", is under *Sensors and everything else* and can only be read. All other switches count as plugs, also one that opens a gate or feeds a freezer.
 - An automation or script can do anything, also in areas that are hidden. An AI with *Read and write* to automations can write one that gets around the other choices, so only give that to an AI you trust with the whole home, preferably with a time limit.
 - The AI can edit what the editor in Home Assistant can edit: what is in `automations.yaml`, `scripts.yaml` and `scenes.yaml`. The config is checked before it is saved. It cannot delete. What it changed is listed on the page under **Changes by an AI**, where you can undo it.
+- Automations can react to the value of a helper, so changing one can do more than it seems.
+- Other types of helpers, such as a template or a group, are not under *Helpers*. They belong to the area of what they are, and cannot be created or edited.
 - Logs, and the contents of automations and scenes, can mention entities that are hidden.
 - Templates and the search across everything are only available to a user who can read every area.
 
@@ -92,7 +95,7 @@ Actions, pages and entities of other integrations have their own settings. See a
 
 ## Tools
 
-All of its own names start with `ha__`: `get_instructions`, `get_states`, `get_list_items`, `change_list`, `get_events`, `create_event`, `control_devices`, `control_media`, `control_security`, `run_automation`, `save_automation`, `list_actions` and `call_action`, and Home Assistant's own reading tools for automations, logs, history and configuration. What each area gives is listed in [`areas.py`](custom_components/mcp_access_control/areas.py). Nothing is added to it automatically when Home Assistant gets new actions.
+All of its own names start with `ha__`: `get_instructions`, `get_states`, `get_list_items`, `change_list`, `get_events`, `create_event`, `control_devices`, `control_media`, `control_security`, `run_automation`, `save_automation`, `get_helper_config`, `control_helpers`, `save_helper`, `list_actions` and `call_action`, and Home Assistant's own reading tools for automations, logs, history and configuration. What each area gives is listed in [`areas.py`](custom_components/mcp_access_control/areas.py). Nothing is added to it automatically when Home Assistant gets new actions.
 
 ## Help and changes
 

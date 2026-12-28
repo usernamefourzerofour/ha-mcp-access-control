@@ -150,7 +150,7 @@ async def test_upgrade_does_not_give_more(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, options={"access": access, "instructions": "Hi"})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    assert entry.minor_version == 2
+    assert entry.minor_version == 3
     assert entry.options["access"]["a"] == {"automations": "read", "lists": "write"}
     assert entry.options["access"]["b"] == {"automations": "read"}
     assert entry.options["instructions"] == "Hi"

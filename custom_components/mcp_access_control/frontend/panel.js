@@ -17,13 +17,15 @@ const AREAS = {
   media: ["Media players", "mdi:speaker", "Speakers and TVs", "See what is playing", "See, play, pause and change the volume"],
   security: ["Locks, alarm and gates", "mdi:lock-outline", "Also valves, sirens, and doors or covers of an unknown type", "See their state", "Can unlock doors, open gates and turn off the alarm"],
   automations: ["Automations, scripts and scenes", "mdi:robot-outline", "What they contain and when they ran", "See them, but not run them", "See, run, create and edit them"],
-  other: ["Sensors and everything else", "mdi:gauge", "Also where people are, cameras, helpers and settings of devices", "See their state"],
+  helpers: ["Helpers", "mdi:tools", "Toggles, numbers, texts, dropdowns, dates, buttons, counters, timers and schedules", "See their value and how they are set up", "See, change, create and edit them"],
+  other: ["Sensors and everything else", "mdi:gauge", "Also where people are, cameras and settings of devices", "See their state"],
   system: ["Logs, problems and history", "mdi:text-box-search-outline", "Also integrations, devices and energy. Logs can mention things that are hidden", "See them"],
 };
 
 const WARNINGS = {
   security: ["Let the AI open your home?", "An AI signed in as this user can unlock doors, open gates and turn off the alarm. It can misunderstand you, or be tricked by text that it reads, such as an email."],
   automations: ["Let the AI run and edit automations?", "An automation or script can do anything in your home, also with things that are hidden here, such as unlocking a door. An AI that can write them can get around the other choices on this page. Consider a time limit."],
+  helpers: ["Let the AI change and create helpers?", "Your automations can react to a helper, also with things that are hidden here. A toggle for holidays can turn off the alarm, for example."],
 };
 
 const TOOLSET_WARNING = (name) => [`Let the AI change things in ${name}?`, "An AI can misunderstand you, or be tricked by text that it reads, such as an email. Settings of the integration itself still apply."];
@@ -516,14 +518,14 @@ class McpAccessControlPanel extends HTMLElement {
     };
     return card(
       "Changes by an AI",
-      "Automations, scripts and scenes that an AI created or edited. The last 50 are kept.",
+      "Automations, scripts, scenes and helpers that an AI created or edited. The last 50 are kept.",
       changes.map((change) =>
         h(
           "div",
           { className: "row", "data-change": change.id },
           h("div", { className: "text" },
             h("div", {}, change.name),
-            h("div", { className: "muted small" }, `${change.created ? "Created" : "Edited"} ${change.kind} · ${users.find((user) => user.id === change.user)?.name || "Unknown user"} · ${this._time(change.time)}`),
+            h("div", { className: "muted small" }, `${change.created ? "Created" : "Edited"} ${["automation", "script", "scene"].includes(change.kind) ? change.kind : "helper"} · ${users.find((user) => user.id === change.user)?.name || "Unknown user"} · ${this._time(change.time)}`),
           ),
           h("button", { type: "button", "aria-label": `Undo the change to ${change.name}`, onClick: () => undo(change) }, "Undo"),
         ),

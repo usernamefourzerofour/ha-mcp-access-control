@@ -9,8 +9,8 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .areas import AUTOMATIONS
-from .const import CONF_ACCESS, DOMAIN, READ, WRITE
+from .areas import AUTOMATIONS, HELPERS, OTHER
+from .const import AREA, CONF_ACCESS, CONF_LIMITS, DOMAIN, READ, WRITE
 from .editor import Editor
 from .limits import async_end_expired
 from .llm_api import AccessControlAPI
@@ -42,6 +42,20 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         }
         options = {**entry.options, CONF_ACCESS: access} if access else entry.options
         hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    if entry.minor_version < 3:
+        # Helpers were a part of everything else. Who could read them still can, just as long.
+        options = dict(entry.options)
+        for name in (CONF_ACCESS, CONF_LIMITS):
+            changed = dict(options.get(name, {}))
+            for user, stored in changed.items():
+                areas = stored if name == CONF_ACCESS else stored.get(AREA, {})
+                if OTHER not in areas:
+                    continue
+                areas = {**areas, HELPERS: areas[OTHER]}
+                changed[user] = areas if name == CONF_ACCESS else {**stored, AREA: areas}
+            if changed:
+                options[name] = changed
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=3)
     return True
 
 
