@@ -35,6 +35,7 @@ from .areas import (
     area_of,
 )
 from .const import CONF_INSTRUCTIONS, DOMAIN, PREFIX
+from .editor import KINDS
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
@@ -626,7 +627,7 @@ class RunAutomationTool(ControlTool):
     name = f"{PREFIX}__run_automation"
     title = "Run automations, scripts and scenes"
     description = (
-        "Run an automation, script or scene, or stop a script. It cannot edit them. Check what "
+        "Run an automation, script or scene, or stop a script. Check what "
         "it does before you run it. automation.trigger skips the conditions unless "
         "skip_condition is false."
     )
@@ -635,6 +636,51 @@ class RunAutomationTool(ControlTool):
     @override
     def is_allowed(access: Access) -> bool:
         return access.can_write(AUTOMATIONS)
+
+
+class SaveAutomationTool(AccessTool):
+    """Create and edit automations, scripts and scenes."""
+
+    name = f"{PREFIX}__save_automation"
+    title = "Create or edit an automation, script or scene"
+    description = (
+        "Create an automation, script or scene, or edit one that was made in the editor of Home "
+        "Assistant. It takes effect at once, and cannot delete. Tell the user what it will do and "
+        "get a yes before you save. To edit, first read the config with "
+        f"{PREFIX}__automation__get_config, {PREFIX}__script__get_config or "
+        f"{PREFIX}__scene__get_config, and send all of it back with your changes: what you leave "
+        "out is removed. An automation has alias, description, triggers, conditions, actions and "
+        "mode. A script has alias, description, fields, sequence and mode. A scene has name and "
+        "entities, with the state of each entity ID."
+    )
+    annotations = _WRITES
+    parameters = probatio.Schema(
+        {
+            probatio.Required("kind", description="What it is."): probatio.In(tuple(KINDS)),
+            probatio.Optional(
+                "entity_id", description="The one to edit. Leave it out to create a new one."
+            ): _TEXT,
+            probatio.Required("config", description="The whole config, as in YAML."): dict,
+        }
+    )
+
+    @staticmethod
+    @override
+    def is_allowed(access: Access) -> bool:
+        return access.can_write(AUTOMATIONS)
+
+    @override
+    async def async_run(
+        self, hass: HomeAssistant, args: dict[str, Any], access: Access, context: llm.LLMContext
+    ) -> JsonObjectType:
+        kind, entity_id = args["kind"], args.get("entity_id")
+        if entity_id is not None and not entity_id.startswith(f"{kind}."):
+            raise ToolError(f"{entity_id} is not the entity ID of a {kind}.")
+        assert context.context and context.context.user_id
+        saved = await self.entry.runtime_data.async_save(
+            kind, entity_id, args["config"], context.context.user_id
+        )
+        return {"saved": saved, "created": entity_id is None}
 
 
 class ListActionsTool(AccessTool):
@@ -768,6 +814,7 @@ TOOLS: tuple[Callable[[ConfigEntry], AccessTool], ...] = (
     ControlMediaTool,
     ControlSecurityTool,
     RunAutomationTool,
+    SaveAutomationTool,
     ListActionsTool,
     CallActionTool,
 )

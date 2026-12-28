@@ -6,6 +6,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_LLM_HASS_API
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 import probatio
@@ -49,6 +50,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_set_action,
         ws_set_instructions,
         ws_set_limit,
+        ws_undo,
         ws_set_tool,
         ws_set_toolset,
     ):
@@ -158,6 +160,13 @@ async def ws_get(
                 }
                 for user in users
             },
+            "changes": [
+                {
+                    **{key: change[key] for key in ("id", "time", "user", "kind", "name")},
+                    "created": change["before"] is None,
+                }
+                for change in entry.runtime_data.changes
+            ],
             "instructions": entry.options.get(CONF_INSTRUCTIONS, ""),
             "server": _server(hass),
         },
@@ -409,4 +418,23 @@ async def ws_set_limit(
         entry,
         options={**entry.options, CONF_LIMITS: {k: v for k, v in limits.items() if k in users}},
     )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/undo", probatio.Required("change"): str}
+)
+@websocket_api.async_response
+async def ws_undo(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Undo what an AI changed in an automation, script or scene."""
+    if (entry := _entry(hass, connection, msg)) is None:
+        return
+    try:
+        await entry.runtime_data.async_undo(msg["change"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
     connection.send_result(msg["id"])

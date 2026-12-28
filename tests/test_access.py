@@ -22,12 +22,12 @@ from .conftest import MakeAgent
 
 BASE = {"ha__get_instructions", "ha__get_states", "ha__llm__GetDateTime"}
 WRITERS = {
-    "lists": "ha__change_list",
-    "calendars": "ha__create_event",
-    "devices": "ha__control_devices",
-    "media": "ha__control_media",
-    "security": "ha__control_security",
-    "automations": "ha__run_automation",
+    "lists": {"ha__change_list"},
+    "calendars": {"ha__create_event"},
+    "devices": {"ha__control_devices"},
+    "media": {"ha__control_media"},
+    "security": {"ha__control_security"},
+    "automations": {"ha__run_automation", "ha__save_automation"},
 }
 
 
@@ -54,7 +54,7 @@ async def test_nothing_from_the_start(make_agent: MakeAgent, group_id: str) -> N
 
 @pytest.mark.parametrize("area", AREAS)
 async def test_one_area(make_agent: MakeAgent, area: str) -> None:
-    """Reading one area gives no tool of another, and writing gives one tool more."""
+    """Reading one area gives no tool of another, and writing gives the tools that write."""
     agent = await make_agent(**{area: "read"})
     names = await agent.tools()
     core = {f"ha__{name}" for name, needed in CORE_TOOLS.items() if needed == area}
@@ -64,14 +64,14 @@ async def test_one_area(make_agent: MakeAgent, area: str) -> None:
     assert all(tool["annotations"]["readOnlyHint"] for tool in listed)
     agent.give(**{area: "write"})
     # Also if "write" is stored for an area that can only be read.
-    extra = set() if area in READ_ONLY_AREAS else {WRITERS[area]}
+    extra = set() if area in READ_ONLY_AREAS else WRITERS[area]
     assert await agent.tools() == names | extra
     agent.give()
     assert await agent.tools() == set()
 
 
 async def test_everything(make_agent: MakeAgent) -> None:
-    """Tools that see everything need every area, and no tool changes the setup."""
+    """Tools that see everything need every area, and none for the rest of the setup."""
     everything = dict.fromkeys(AREAS, "write")
     agent = await make_agent(**everything)
     names = await agent.tools()
@@ -81,7 +81,7 @@ async def test_everything(make_agent: MakeAgent) -> None:
         for tool in (await agent.rpc("tools/list"))["tools"]
         if not tool["annotations"]["readOnlyHint"]
     }
-    assert writing == set(WRITERS.values())
+    assert writing == set().union(*WRITERS.values())
     for tool in ("homeassistant__call_action", "config__remove_entity", "config__start_flow"):
         assert "not found" in await agent.fail(tool)
     agent.give(**{**everything, "security": "none"})

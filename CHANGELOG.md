@@ -2,6 +2,11 @@
 
 Each version here is a [release](https://github.com/usernamefourzerofour/ha-mcp-access-control/releases). The numbers follow [semantic versioning](https://semver.org): before 1.0.0, a new middle number can change how something works.
 
+## 0.7.0
+
+- *Read and write* to automations, scripts and scenes now also lets an AI create and edit them, not only run them. It cannot delete them. The page lists what an AI changed, and you can undo it.
+- **After the update, users with *Read and write* to automations have *Read only*.** The choice now gives more than it did, so choose it again for those who should have it. An AI that can write automations can get around the other choices on the page.
+
 ## 0.6.0
 
 - Choose how long an AI has access to an area or to the tools of another integration, from 15 minutes to 30 days, and whether it is hidden or read only afterwards. Access still has no time limit unless you set one.

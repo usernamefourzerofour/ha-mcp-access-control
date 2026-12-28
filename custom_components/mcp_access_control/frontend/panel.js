@@ -16,14 +16,14 @@ const AREAS = {
   devices: ["Lights, plugs and climate", "mdi:lightbulb-outline", "Also fans, blinds, vacuum cleaners and mowers", "See their state", "See, turn on and off, and adjust them"],
   media: ["Media players", "mdi:speaker", "Speakers and TVs", "See what is playing", "See, play, pause and change the volume"],
   security: ["Locks, alarm and gates", "mdi:lock-outline", "Also valves, sirens, and doors or covers of an unknown type", "See their state", "Can unlock doors, open gates and turn off the alarm"],
-  automations: ["Automations, scripts and scenes", "mdi:robot-outline", "What they contain and when they ran", "See them, but not run them", "See and run them, but not edit them"],
+  automations: ["Automations, scripts and scenes", "mdi:robot-outline", "What they contain and when they ran", "See them, but not run them", "See, run, create and edit them"],
   other: ["Sensors and everything else", "mdi:gauge", "Also where people are, cameras, helpers and settings of devices", "See their state"],
   system: ["Logs, problems and history", "mdi:text-box-search-outline", "Also integrations, devices and energy. Logs can mention things that are hidden", "See them"],
 };
 
 const WARNINGS = {
   security: ["Let the AI open your home?", "An AI signed in as this user can unlock doors, open gates and turn off the alarm. It can misunderstand you, or be tricked by text that it reads, such as an email."],
-  automations: ["Let the AI run automations?", "An automation or script can do anything you built it to do, also with things that are hidden here, such as unlocking a door."],
+  automations: ["Let the AI run and edit automations?", "An automation or script can do anything in your home, also with things that are hidden here, such as unlocking a door. An AI that can write them can get around the other choices on this page. Consider a time limit."],
 };
 
 const TOOLSET_WARNING = (name) => [`Let the AI change things in ${name}?`, "An AI can misunderstand you, or be tricked by text that it reads, such as an email. Settings of the integration itself still apply."];
@@ -207,14 +207,14 @@ class McpAccessControlPanel extends HTMLElement {
     setTimeout(() => toast.remove(), 4000);
   }
 
-  _confirm([title, text]) {
+  _confirm([title, text], yes = "Allow it") {
     return new Promise((resolve) => {
       const dialog = h(
         "dialog",
         { "aria-label": title, onClose: () => { dialog.remove(); resolve(dialog.returnValue === "yes"); } },
         h("h2", {}, title),
         h("p", {}, text),
-        h("div", { className: "end" }, h("button", { type: "button", onClick: () => dialog.close("no") }, "Cancel"), h("button", { type: "button", className: "danger", onClick: () => dialog.close("yes") }, "Allow it")),
+        h("div", { className: "end" }, h("button", { type: "button", onClick: () => dialog.close("no") }, "Cancel"), h("button", { type: "button", className: "danger", onClick: () => dialog.close("yes") }, yes)),
       );
       this.shadowRoot.append(dialog);
       dialog.showModal();
@@ -355,7 +355,7 @@ class McpAccessControlPanel extends HTMLElement {
     }
     this._awaitLimit();
     const top = this._main.scrollTop;
-    this._main.replaceChildren(h("div", { className: "page" }, this._notices(), h("div", { className: "side" }, this._accessCard(), this._toolsetsCard(), this._actionsCard()), h("div", { className: "side" }, this._addressCard(), this._instructionsCard())));
+    this._main.replaceChildren(h("div", { className: "page" }, this._notices(), h("div", { className: "side" }, this._accessCard(), this._toolsetsCard(), this._actionsCard()), h("div", { className: "side" }, this._addressCard(), this._changesCard(), this._instructionsCard())));
     this._main.scrollTop = top;
   }
 
@@ -497,6 +497,37 @@ class McpAccessControlPanel extends HTMLElement {
       group("Can change something", set.writes, level === "write", true),
       group("Not offered right now", gone, true, false),
       chosen ? h("p", { className: "muted small" }, "Tools that an update adds later are hidden until you tick them. Hidden, Read only or Read and write above replaces your choice.") : null,
+    );
+  }
+
+  _changesCard() {
+    const { changes, users } = this._data;
+    if (!changes.length) return null;
+    const undo = async (change) => {
+      const text = change.created ? "It will be deleted." : "It goes back to what it was before.";
+      if (!(await this._confirm([`Undo the change to ${change.name}?`, text], "Undo"))) return;
+      try {
+        await this._ws("undo", { change: change.id });
+        this._toast("Undone");
+      } catch (err) {
+        this._toast(`Not undone: ${err.message}`);
+      }
+      await this._load();
+    };
+    return card(
+      "Changes by an AI",
+      "Automations, scripts and scenes that an AI created or edited. The last 50 are kept.",
+      changes.map((change) =>
+        h(
+          "div",
+          { className: "row", "data-change": change.id },
+          h("div", { className: "text" },
+            h("div", {}, change.name),
+            h("div", { className: "muted small" }, `${change.created ? "Created" : "Edited"} ${change.kind} · ${users.find((user) => user.id === change.user)?.name || "Unknown user"} · ${this._time(change.time)}`),
+          ),
+          h("button", { type: "button", "aria-label": `Undo the change to ${change.name}`, onClick: () => undo(change) }, "Undo"),
+        ),
+      ),
     );
   }
 
