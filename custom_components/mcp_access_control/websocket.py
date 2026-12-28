@@ -7,24 +7,30 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_LLM_HASS_API
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import llm
+from homeassistant.util import dt as dt_util
 import probatio
 
 from .access import actions_of, levels_of, toolsets_of
 from .actions import async_describe, can_be_chosen
 from .areas import AREAS, READ_ONLY_AREAS
 from .const import (
+    AREA,
     CONF_ACCESS,
     CONF_ACTIONS,
     CONF_INSTRUCTIONS,
+    CONF_LIMITS,
     CONF_TOOLSETS,
     DOMAIN,
     HIDDEN,
     LEVELS,
     MAX_INSTRUCTIONS_LENGTH,
+    MAX_LIMIT_MINUTES,
     MCP_SERVER,
     READ,
+    TOOLSET,
     WRITE,
 )
+from .limits import async_end_expired, has_ended, limits_of, limits_with
 from .toolsets import (
     NOT_TOOLSETS,
     async_change_tool,
@@ -42,6 +48,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_set_access,
         ws_set_action,
         ws_set_instructions,
+        ws_set_limit,
         ws_set_tool,
         ws_set_toolset,
     ):
@@ -140,6 +147,17 @@ async def ws_get(
                 hass, llm_context, {api_id for sets in toolset_access.values() for api_id in sets}
             ),
             "toolset_access": toolset_access,
+            "limits": {
+                user["id"]: {
+                    kind: {
+                        key: limit
+                        for key, limit in limits_of(entry, user["id"], kind).items()
+                        if not has_ended(limit)
+                    }
+                    for kind in (AREA, TOOLSET)
+                }
+                for user in users
+            },
             "instructions": entry.options.get(CONF_INSTRUCTIONS, ""),
             "server": _server(hass),
         },
@@ -159,7 +177,7 @@ async def ws_get(
 async def ws_set_access(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Set the level of one area for one user."""
+    """Set the level of one area for one user, without a time limit."""
     users = {user["id"] for user in await _async_users(hass)}
     if (entry := _entry(hass, connection, msg)) is None:
         return
@@ -173,7 +191,13 @@ async def ws_set_access(
     # Users who no longer exist are left out.
     access = {id_: v for id_, v in entry.options.get(CONF_ACCESS, {}).items() if id_ in users}
     hass.config_entries.async_update_entry(
-        entry, options={**entry.options, CONF_ACCESS: {**access, msg["user"]: levels}}
+        entry,
+        options={
+            **entry.options,
+            CONF_ACCESS: {**access, msg["user"]: levels},
+            # A new choice has no time limit until it gets one.
+            CONF_LIMITS: limits_with(entry, msg["user"], AREA, msg["area"], None),
+        },
     )
     connection.send_result(msg["id"])
 
@@ -241,7 +265,7 @@ async def ws_set_toolset(
     if level != HIDDEN and toolset not in {api.id for api in async_get_toolsets(hass)}:
         connection.send_error(msg["id"], "invalid", "These tools are not available.")
         return
-    _save_toolset(hass, entry, users, msg["user"], toolset, level)
+    _save_toolset(hass, entry, users, msg["user"], toolset, level, keep_limit=False)
     connection.send_result(msg["id"])
 
 
@@ -253,15 +277,28 @@ def _save_toolset(
     user: str,
     toolset: str,
     access: str | list[str],
+    *,
+    keep_limit: bool,
 ) -> None:
     """Save a level, or the names of the chosen tools."""
+    async_end_expired(hass, entry)
+    limit = limits_of(entry, user, TOOLSET).get(toolset) if keep_limit and access else None
+    if limit is not None:
+        # The chosen tools may be fewer than those that only read.
+        limit = {**limit, "then": HIDDEN}
+    limits = limits_with(entry, user, TOOLSET, toolset, limit)
     chosen = {k: v for k, v in toolsets_of(entry, user).items() if k != toolset}
     if access and access != HIDDEN:
         chosen[toolset] = access
     # Users who no longer exist are left out.
     stored = {id_: v for id_, v in entry.options.get(CONF_TOOLSETS, {}).items() if id_ in users}
     hass.config_entries.async_update_entry(
-        entry, options={**entry.options, CONF_TOOLSETS: {**stored, user: chosen}}
+        entry,
+        options={
+            **entry.options,
+            CONF_TOOLSETS: {**stored, user: chosen},
+            CONF_LIMITS: limits,
+        },
     )
 
 
@@ -301,7 +338,7 @@ async def ws_set_tool(
     except ValueError:
         connection.send_error(msg["id"], "invalid", "This tool is not available.")
         return
-    _save_toolset(hass, entry, users, user, toolset, chosen)
+    _save_toolset(hass, entry, users, user, toolset, chosen, keep_limit=True)
     connection.send_result(msg["id"])
 
 
@@ -323,5 +360,53 @@ def ws_set_instructions(
         return
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_INSTRUCTIONS: msg["instructions"].strip()}
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_limit",
+        probatio.Required("user"): str,
+        probatio.Required("kind"): probatio.In((AREA, TOOLSET)),
+        probatio.Required("key"): str,
+        # None removes the limit.
+        probatio.Required("minutes"): probatio.Any(
+            None, probatio.All(int, probatio.Range(min=1, max=MAX_LIMIT_MINUTES))
+        ),
+        probatio.Optional("then", default=HIDDEN): probatio.In((HIDDEN, READ)),
+    }
+)
+@websocket_api.async_response
+async def ws_set_limit(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let the access of one user to one thing end by itself, or not."""
+    users = {user["id"] for user in await _async_users(hass)}
+    if (entry := _entry(hass, connection, msg)) is None:
+        return
+    user, kind, key = msg["user"], msg["kind"], msg["key"]
+    if user not in users:
+        connection.send_error(msg["id"], "invalid", "Unknown user.")
+        return
+    # What has ended is not opened again by removing its limit.
+    async_end_expired(hass, entry)
+    access = (levels_of if kind == AREA else toolsets_of)(entry, user).get(key, HIDDEN)
+    if access == HIDDEN:
+        connection.send_error(msg["id"], "invalid", "There is no access to limit.")
+        return
+    if msg["then"] == READ and access != WRITE:
+        # Tools chosen one by one may be fewer than those that only read.
+        connection.send_error(msg["id"], "invalid", "This can only be hidden afterwards.")
+        return
+    limit = None
+    if msg["minutes"] is not None:
+        until = dt_util.utcnow().timestamp() + msg["minutes"] * 60
+        limit = {"until": until, "then": msg["then"]}
+    limits = limits_with(entry, user, kind, key, limit)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_LIMITS: {k: v for k, v in limits.items() if k in users}},
     )
     connection.send_result(msg["id"])

@@ -11,6 +11,7 @@ A Home Assistant custom integration (domain `mcp_access_control`) with a set of 
 - No tool may change the setup of Home Assistant: no configuration, registries, integrations, restarts or files. `other` and `system` can only be read.
 - Check access both when listing tools and when calling them. A hidden entity looks the same as one that does not exist, also in error messages.
 - A user without access gets no tools, never an error. An error would refuse the whole `/api/mcp` address, also the tools of other integrations.
+- Access with a time limit must never last longer than chosen. `access.py` checks the time on every request, and `limits.py` makes the end permanent. What cannot be read counts as ended.
 - Websocket commands and the panel require an administrator.
 - Use synthetic data in tests. Never commit personal data, addresses or tokens.
 

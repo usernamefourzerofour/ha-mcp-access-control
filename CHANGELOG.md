@@ -2,6 +2,10 @@
 
 Each version here is a [release](https://github.com/usernamefourzerofour/ha-mcp-access-control/releases). The numbers follow [semantic versioning](https://semver.org): before 1.0.0, a new middle number can change how something works.
 
+## 0.6.0
+
+- Choose how long an AI has access to an area or to the tools of another integration, from 15 minutes to 30 days, and whether it is hidden or read only afterwards. Access still has no time limit unless you set one.
+
 ## 0.5.0
 
 The first public release.

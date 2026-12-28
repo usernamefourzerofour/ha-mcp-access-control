@@ -26,6 +26,14 @@ Open **MCP access control** in the sidebar and choose a user. Each area is hidde
 - The AI can never change the setup of Home Assistant, restart it, or add and remove devices.
 - An entity does not have to be exposed to voice assistants.
 
+### How long
+
+Access has no time limit unless you set one. Press **No time limit** below an area or the tools of another integration, and choose from 15 minutes to 30 days, and what is left afterwards: hidden, or read only after *Read and write*.
+
+- It ends on time by itself, also if Home Assistant was off in the meantime.
+- Choosing another level starts again without a time limit.
+- Allowed actions have no time limit.
+
 ### Tools of other integrations
 
 Other integrations can offer tools of their own. They are listed on the same page, and each is hidden, read only, or read and write for each user. You can also choose the tools one by one:

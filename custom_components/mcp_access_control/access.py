@@ -1,6 +1,7 @@
 """Who may do what. Every tool asks here, when it is listed and when it is called."""
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -8,7 +9,18 @@ from homeassistant.helpers import llm
 
 from .actions import can_be_chosen
 from .areas import AREAS, READ_ONLY_AREAS, area_of
-from .const import CONF_ACCESS, CONF_ACTIONS, CONF_TOOLSETS, HIDDEN, LEVELS, READ, WRITE
+from .const import (
+    AREA,
+    CONF_ACCESS,
+    CONF_ACTIONS,
+    CONF_TOOLSETS,
+    HIDDEN,
+    LEVELS,
+    READ,
+    TOOLSET,
+    WRITE,
+)
+from .limits import has_ended, limits_of, what_is_left
 
 
 @dataclass(frozen=True)
@@ -48,9 +60,18 @@ class Access:
         return self.can_read(area_of(hass, entity_id))
 
 
+def _stored(entry: ConfigEntry, user_id: str, conf: str, kind: str) -> dict[str, Any]:
+    """Return what is saved for a user, without the access whose time is up."""
+    limits = limits_of(entry, user_id, kind)
+    return {
+        key: what_is_left(limits[key]) if key in limits and has_ended(limits[key]) else access
+        for key, access in entry.options.get(conf, {}).get(user_id, {}).items()
+    }
+
+
 def levels_of(entry: ConfigEntry, user_id: str) -> dict[str, str]:
     """Return the level of every area for a user. Unknown or new ones are hidden."""
-    stored = entry.options.get(CONF_ACCESS, {}).get(user_id, {})
+    stored = _stored(entry, user_id, CONF_ACCESS, AREA)
     return {area: level if (level := stored.get(area)) in LEVELS else HIDDEN for area in AREAS}
 
 
@@ -66,7 +87,7 @@ def toolsets_of(entry: ConfigEntry, user_id: str) -> dict[str, str | list[str]]:
     Each has a level, or the names of the tools that were chosen one by one. A tool that
     an update adds later is then hidden until it is chosen too.
     """
-    stored = entry.options.get(CONF_TOOLSETS, {}).get(user_id, {})
+    stored = _stored(entry, user_id, CONF_TOOLSETS, TOOLSET)
     return {
         api_id: access
         for api_id, access in stored.items()

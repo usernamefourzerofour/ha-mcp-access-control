@@ -100,6 +100,9 @@ const STYLE = `
   dialog { width: min(480px, calc(100vw - 24px)); padding: 22px; border: 0; border-radius: 20px; color: inherit; background: var(--card); }
   dialog::backdrop { background: rgba(0, 0, 0, .45); }
   dialog[open] { display: grid; gap: 16px; }
+  .field { display: grid; gap: 6px; font-size: 14px; font-weight: 500; }
+  .field[hidden] { display: none; }
+  .text .link { display: flex; text-align: left; }
   .toast { position: fixed; pointer-events: none; left: 50%; bottom: calc(24px + var(--bottom)); transform: translateX(-50%); padding: 12px 20px; border-radius: 10px; background: var(--primary-text-color); color: var(--card); }
 `;
 
@@ -120,6 +123,8 @@ function h(tag, props = {}, ...children) {
 }
 
 // The descriptions are written for an AI and can be long. The first sentence says what it does.
+const DURATIONS = [[15, "15 minutes"], [60, "1 hour"], [240, "4 hours"], [1440, "1 day"], [10080, "1 week"], [43200, "30 days"]];
+
 const firstSentence = (text) => {
   const first = text.trim().split(/(?<=[.!?])\s/)[0];
   return first.length > 200 ? `${first.slice(0, 199).trimEnd()}…` : first;
@@ -167,6 +172,7 @@ class McpAccessControlPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    clearTimeout(this._timer);
     document.removeEventListener("visibilitychange", this._refresh);
   }
 
@@ -253,6 +259,70 @@ class McpAccessControlPanel extends HTMLElement {
     [...this.shadowRoot.querySelectorAll("[data-tool]")].find((box) => box.dataset.tool === name)?.focus();
   }
 
+  // Show it when the time is up, also if nothing else happens on the page.
+  _awaitLimit() {
+    clearTimeout(this._timer);
+    const ends = Object.values(this._data.limits).flatMap((kinds) => Object.values(kinds)).flatMap((limits) => Object.values(limits)).map((limit) => limit.until * 1000);
+    if (!ends.length) return;
+    const wait = Math.max(1000, Math.min(...ends) - Date.now() + 1000);
+    this._timer = setTimeout(() => this._load(), Math.min(wait, 3600000));
+  }
+
+  _time(until) {
+    const { language, time_format: format } = this._hass.locale || {};
+    const hour12 = format === "12" ? true : format === "24" ? false : undefined;
+    const date = new Date(until * 1000);
+    const day = date.toDateString() === new Date().toDateString() ? {} : { weekday: "short", day: "numeric", month: "short" };
+    return date.toLocaleString(format === "system" ? undefined : language, { ...day, hour: "numeric", minute: "2-digit", hour12 });
+  }
+
+  // The line below what the user has access to: how long it lasts.
+  _limitButton(user, kind, key, name, level, canRead) {
+    if (level === "none") return null;
+    const limit = this._data.limits[user.id][kind][key];
+    const text = limit ? `Until ${this._time(limit.until)}, then ${limit.then === "read" ? "read only" : "hidden"}` : "No time limit";
+    return h("button", { type: "button", className: "link", "data-limit": `${kind}/${key}`, "aria-label": `${name}: ${text}. Change how long`, onClick: () => this._limitDialog(user, kind, key, name, level, limit, canRead) }, icon(limit ? "mdi:timer-sand" : "mdi:infinity"), text);
+  }
+
+  _limitDialog(user, kind, key, name, level, limit, canRead) {
+    const minutes = h("select", {}, h("option", { value: "" }, "No time limit"), DURATIONS.map(([value, label]) => h("option", { value: String(value) }, label)));
+    // Tools that were chosen one by one may be fewer than those that only read.
+    const both = level === "write" && canRead;
+    const then = h("select", {}, h("option", { value: "none" }, "Hidden"), both ? h("option", { value: "read" }, "Read only") : null);
+    then.value = both && limit?.then === "read" ? "read" : "none";
+    const after = h("label", { className: "field" }, "Afterwards", then);
+    const save = async () => {
+      dialog.close();
+      try {
+        await this._ws("set_limit", { user: user.id, kind, key, minutes: minutes.value ? Number(minutes.value) : null, then: minutes.value ? then.value : "none" });
+      } catch (err) {
+        this._toast(`Not saved: ${err.message}`);
+      }
+      await this._load();
+      [...this.shadowRoot.querySelectorAll("[data-limit]")].find((el) => el.dataset.limit === `${kind}/${key}`)?.focus();
+    };
+    const ok = h("button", { type: "button", className: "primary", onClick: save }, "Save");
+    if (limit) minutes.prepend(h("option", { value: "now" }, `Now: until ${this._time(limit.until)}`));
+    minutes.value = limit ? "now" : "60";
+    const show = () => {
+      after.hidden = !minutes.value;
+      ok.disabled = then.disabled = minutes.value === "now";
+    };
+    minutes.addEventListener("change", show);
+    const dialog = h(
+      "dialog",
+      { "aria-label": `How long: ${name}`, onClose: () => dialog.remove() },
+      h("h2", {}, name),
+      h("p", { className: "muted small" }, `${LEVELS[level]?.[0] || "The chosen tools"} for ${user.name}. The time starts when you save.`),
+      h("label", { className: "field" }, "How long", minutes),
+      after,
+      h("div", { className: "end" }, h("button", { type: "button", onClick: () => dialog.close() }, "Cancel"), ok),
+    );
+    show();
+    this.shadowRoot.append(dialog);
+    dialog.showModal();
+  }
+
   async _setAction(user, item, allowed) {
     const warning = [`Let the AI run ${item.action}?`, "This action can change something. An AI can misunderstand you, or be tricked by text that it reads, such as an email."];
     if (allowed && !item.only_returns_data && !(await this._confirm(warning))) return;
@@ -283,6 +353,7 @@ class McpAccessControlPanel extends HTMLElement {
       this._main.replaceChildren(h("div", { className: "empty" }, this._error || "Loading…", this._error ? h("button", { onClick: () => this._load() }, "Try again") : null));
       return;
     }
+    this._awaitLimit();
     const top = this._main.scrollTop;
     this._main.replaceChildren(h("div", { className: "page" }, this._notices(), h("div", { className: "side" }, this._accessCard(), this._toolsetsCard(), this._actionsCard()), h("div", { className: "side" }, this._addressCard(), this._instructionsCard())));
     this._main.scrollTop = top;
@@ -341,6 +412,7 @@ class McpAccessControlPanel extends HTMLElement {
         h("div", {}, name),
         h("div", { className: "muted small" }, contains),
         h("div", { className: risky ? "small risk" : "small" }, { none: "Hidden", read, write }[level]),
+        this._limitButton(user, "area", area.id, name, level, true),
       ),
       h(
         "div",
@@ -381,6 +453,7 @@ class McpAccessControlPanel extends HTMLElement {
         h("div", {}, set.name),
         h("div", { className: "muted small" }, set.available ? `${set.reads.length} read, ${set.writes.length} can change something` : "Not available right now"),
         set.available ? h("div", { className: "small" }, text) : null,
+        this._limitButton(user, "toolset", set.id, set.name, level, set.reads.length > 0),
         set.available && all ? h("button", { type: "button", className: "link", "data-show": "", "aria-expanded": String(shown), "aria-label": `${shown ? "Hide" : "Show"} the tools of ${set.name}`, onClick: () => this._showTools(set) }, shown ? "Hide tools" : "Show and choose tools", icon(shown ? "mdi:chevron-up" : "mdi:chevron-down")) : null,
       ),
       h(

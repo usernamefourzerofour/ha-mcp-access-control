@@ -1,6 +1,7 @@
 """Fixtures: a Home Assistant with its MCP server serving only this integration."""
 
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 import json
 from typing import Any
 
@@ -112,7 +113,9 @@ def make_agent(server: HomeAssistant, hass_client: Any) -> MakeAgent:
     async def make(group_id: str = "system-users", **levels: str) -> Agent:
         group = await server.auth.async_get_group(group_id)
         user = MockUser(groups=[group]).add_to_hass(server)
-        token = await server.auth.async_create_refresh_token(user, "https://example.com/app")
+        token = await server.auth.async_create_refresh_token(
+            user, "https://example.com/app", access_token_expiration=timedelta(days=1)
+        )
         client = await hass_client(server.auth.async_create_access_token(token))
         agent = Agent(server, client, user.id)
         if levels:
